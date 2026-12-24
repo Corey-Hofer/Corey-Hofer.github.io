@@ -1,0 +1,53 @@
+{
+ "id": "/",
+ "name": "Jubal: Tuner & Chords",
+ "short_name": "Jubal",
+ "description": "A tuner and chord library for guitar, bass, ukulele, violin and more. Works offline.",
+ "lang": "en",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#14211f",
+ "theme_color": "#14211f",
+ "categories": [
+  "music",
+  "utilities"
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "screenshots": [
+  {
+   "src": "screenshots/1-in-tune.png",
+   "sizes": "1080x1920",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "A guitar string in tune"
+  },
+  {
+   "src": "screenshots/3-chord.png",
+   "sizes": "1080x1920",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "A chord diagram"
+  }
+ ]
+}

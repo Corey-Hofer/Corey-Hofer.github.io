@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jubal: Tuner &amp; Chords</title>
+<meta name="description" content="A tuner and chord library for guitar, bass, ukulele, violin and more. Works offline.">
+<meta name="theme-color" content="#14211f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jubal">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#14211f;--panel:#1d2e2b;--line:#3b504b;--text:#f3e6c8;--muted:#a9b5a6;--ok:#7be3a4;--off:#ffa65c}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+main{height:calc(100dvh - 54px - env(safe-area-inset-bottom));min-height:470px;max-width:520px;margin:auto;display:flex;flex-direction:column;gap:12px;
+ padding:calc(12px + env(safe-area-inset-top)) 16px 10px}
+button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 12px}
+button{cursor:pointer;touch-action:manipulation}
+button:disabled{color:var(--muted);cursor:default}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.row{display:flex;gap:10px}
+select{flex:1;min-width:0;text-overflow:ellipsis}
+select:disabled{opacity:1;color:var(--muted)}
+#bottom{justify-content:flex-end}
+.ref{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.ref button{border:0;background:none;width:42px;padding:0;font-size:22px}
+.ref output{min-width:62px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px}
+#read{text-align:center;color:var(--muted)}
+#read.ok{color:var(--ok)}#read.off{color:var(--off)}
+#note{font-size:clamp(76px,17vh,136px);line-height:1;font-weight:700;letter-spacing:-.03em}
+#note sub{font-size:.32em;font-weight:500;letter-spacing:0;vertical-align:baseline;margin-left:.08em}
+#say{font-size:21px;font-weight:600;min-height:30px}
+#nums{font-size:15px;color:var(--muted);min-height:21px;font-variant-numeric:tabular-nums}
+#stage{flex:1;min-height:110px;position:relative}
+#trace{position:absolute;inset:0;width:100%;height:100%}
+#start{position:absolute;inset:0;margin:auto;width:min(270px,90%);height:62px;font-size:19px;font-weight:650;background:var(--text);color:var(--bg);border:0}
+#strings{display:grid;gap:6px}
+.s{min-height:72px;min-width:0;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:21px;font-weight:650;position:relative;overflow:hidden}
+.two .s{min-height:52px;font-size:19px}
+.s small{font-size:12px;font-weight:400;color:var(--muted);line-height:1.2;min-height:15px}
+.s.on{border-color:var(--text)}
+.s[aria-pressed=true]{background:var(--text);color:var(--bg)}
+.s[aria-pressed=true] small{color:var(--bg)}
+.s.done small{color:var(--ok);font-weight:650}
+.s[aria-pressed=true].done small{color:#17603a}
+#tone{flex:1;min-width:0;line-height:1.2}
+#tone.on{background:var(--text);color:var(--bg)}
+#foot a{color:inherit;display:inline-block;padding:4px 2px}
+#foot{font-size:13px;color:var(--muted);text-align:center;margin:0;min-height:18px}
+nav{position:fixed;inset:auto 0 0;height:calc(54px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;justify-content:center;background:var(--panel);border-top:1px solid var(--line)}
+nav button{flex:1;max-width:260px;border:0;border-radius:0;background:none;color:var(--muted);box-shadow:inset 0 3px 0 transparent}
+nav button[aria-selected=true]{color:var(--text);font-weight:650;box-shadow:inset 0 3px 0 var(--text)}
+nav button:focus-visible{outline-offset:-4px}
+#chords{height:auto;min-height:calc(100dvh - 54px - env(safe-area-inset-bottom));margin-bottom:calc(54px + env(safe-area-inset-bottom));gap:10px}
+#chord{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center}
+#cname{font-size:36px;font-weight:700;line-height:1.1;margin:0}
+#cinfo{color:var(--muted);font-size:15px}
+#dia{display:block;height:clamp(218px,34vh,300px);width:100%;margin-top:4px;touch-action:pan-y}
+#dia text{font-family:system-ui,sans-serif;fill:var(--text);text-anchor:middle}
+.six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.six button{min-height:42px;padding:0;font-size:15px;white-space:nowrap}
+#roots button{font-size:18px;font-weight:650}
+#roots button.acc{font-size:14px}
+.six button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
+#prev,#next{width:52px;font-size:24px;padding:0;line-height:1}
+#strum{flex:1}
+@media(max-width:360px){.six button{font-size:13px}#roots button.acc{font-size:12px}}
+@media(max-height:620px){main{gap:8px;padding-top:8px}#tuner{min-height:0}#stage{min-height:70px}#start{height:52px}.s{min-height:56px}.two .s{min-height:46px}}
+</style>
+</head>
+<body>
+<main id="tuner" role="tabpanel" aria-labelledby="tabT">
+ <div class="row">
+  <select id="inst" aria-label="Instrument"></select>
+  <select id="tuning" aria-label="Tuning"></select>
+ </div>
+ <div id="read">
+  <div id="note">–</div>
+  <div id="say">Ready when you are</div>
+  <div id="nums"></div>
+ </div>
+ <div id="stage"><canvas id="trace" aria-hidden="true"></canvas><button id="start">Turn on microphone</button></div>
+ <div id="strings" role="group" aria-label="Strings, low to high"></div>
+ <div class="row" id="bottom">
+  <button id="tone" disabled>Tap a string to hear it</button>
+  <div class="ref" role="group" aria-label="Reference pitch for A4">
+   <button id="down" aria-label="Lower reference pitch">−</button><output id="a4"></output><button id="up" aria-label="Raise reference pitch">+</button>
+  </div>
+ </div>
+ <p id="foot"><span id="footText"></span> <a href="privacy.html">Privacy policy</a></p>
+</main>
+<main id="chords" role="tabpanel" aria-labelledby="tabC" hidden>
+ <div class="row">
+  <select id="cinst" aria-label="Instrument"></select>
+  <select id="ctun" aria-label="Tuning"></select>
+ </div>
+ <div id="chord" aria-live="polite">
+  <h1 id="cname"></h1>
+  <div id="cinfo"></div>
+  <svg id="dia" viewBox="0 0 240 262" role="img"></svg>
+ </div>
+ <div class="row"><button id="prev" aria-label="Previous shape">‹</button><button id="strum"></button><button id="next" aria-label="Next shape">›</button></div>
+ <div id="roots" class="six" role="group" aria-label="Root note"></div>
+ <div id="quals" class="six" role="group" aria-label="Chord type"></div>
+</main>
+<nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button></nav>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+/* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
+   strings sit on the instrument. Add your own instruments or tunings here.
+   pairs:'unison' = every string is doubled (mandolin).
+   pairs:'octave' = 12-string: the first four are paired an octave up, the last two doubled. */
+const G=[40,45,50,55,59,64],down=(a,n)=>a.map(m=>m-n);
+const GUITAR={'Standard':G,'Half step down':down(G,1),'Whole step down':down(G,2),'Drop D':[38,45,50,55,59,64],
+ 'Drop C':[36,43,48,53,57,62],'DADGAD':[38,45,50,55,57,62],'Open G':[38,43,50,55,59,62],'Open D':[38,45,50,54,57,62]};
+const INSTRUMENTS={
+ 'Guitar':{t:GUITAR},
+ '12-string guitar':{pairs:'octave',t:GUITAR},
+ '7-string guitar':{t:{'Standard':[35,...G],'Half step down':down([35,...G],1),'Drop A':[33,...G]}},
+ '8-string guitar':{t:{'Standard':[30,35,...G],'Drop E':[28,35,...G]}},
+ 'Bass':{t:{'Standard':[28,33,38,43],'Half step down':[27,32,37,42],'Whole step down':[26,31,36,41],'Drop D':[26,33,38,43]}},
+ '5-string bass':{t:{'Standard (low B)':[23,28,33,38,43],'High C':[28,33,38,43,48]}},
+ '6-string bass':{t:{'Standard':[23,28,33,38,43,48]}},
+ 'Ukulele':{t:{'Standard (high G)':[67,60,64,69],'Low G':[55,60,64,69],'D tuning':[69,62,66,71]}},
+ 'Baritone ukulele':{t:{'Standard':[50,55,59,64]}},
+ 'Violin':{t:{'Standard':[55,62,69,76],'Cross A (AEAE)':[57,64,69,76],'Cross G (GDGD)':[55,62,67,74],'ADAE':[57,62,69,76]}},
+ 'Viola':{t:{'Standard':[48,55,62,69]}},
+ 'Cello':{t:{'Standard':[36,43,50,57]}},
+ 'Double bass':{t:{'Standard':[28,33,38,43],'Solo':[30,35,40,45]}},
+ 'Mandolin':{pairs:'unison',t:{'Standard':[55,62,69,76]}},
+ '5-string banjo':{t:{'Open G':[67,50,55,59,62],'Double C':[67,48,55,60,62],'C tuning':[67,48,55,59,62],'Sawmill':[67,50,55,60,62]}},
+ 'Tenor banjo':{t:{'Standard (CGDA)':[48,55,62,69],'Irish (GDAE)':[43,50,57,64]}},
+ 'Any note':{t:{'All notes':null}}
+};
+const IN_TUNE=4;            // cents either side that count as in tune
+const store={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+let a4=+store.get('a4',440); if(!(a4>=430&&a4<=450))a4=440;
+let inst=store.get('inst','Guitar'); if(!Object.hasOwn(INSTRUMENTS,inst))inst='Guitar';
+let tuning,strings=null,range;   // strings: [{m, n (label), row, span}] or null for any note
+function choose(t){
+ const I=INSTRUMENTS[inst],keys=Object.keys(I.t);tuning=keys.includes(t)?t:keys[0];
+ const a=I.t[tuning];
+ strings=a&&a.map((m,i)=>({m,c:i+1,n:''+(a.length-i),dbl:I.pairs==='unison'||I.pairs==='octave'&&i>3}));
+ if(I.pairs==='octave'){
+  strings=[...a.slice(0,4).map((m,i)=>({m:m+12,c:i+1,row:1,n:(6-i)+' thin'})),...strings.map(x=>x.dbl?x:{...x,row:2,n:x.n+' thick'})];
+ }
+ const ms=strings?.map(x=>x.m);
+ range=ms?[hz(Math.min(...ms)-5),hz(Math.max(...ms)+12)]:[27,2200];
+ if(an)setWindow();
+}
+// Low notes need a longer listen; higher instruments use a shorter one so they react faster.
+let thin=2;
+function setWindow(){
+ const x=ctx.sampleRate>50000?2:1;
+ an.fftSize=(range[0]<45?8192:range[0]<120?4096:2048)*x;buf=new Float32Array(an.fftSize);small=new Float32Array(an.fftSize/(2*x));thin=2*x;
+}
+let small;
+let locked=null, done=new Set();
+const hz=m=>a4*2**((m-69)/12), midi=f=>69+12*Math.log2(f/a4);
+const name=m=>NAMES[m%12], oct=m=>Math.floor(m/12)-1;
+
+/* Pitch detection: McLeod method (normalised autocorrelation, first strong peak).
+   Searches a thinned copy of the sound for speed, then refines on the full copy for accuracy.
+   Returns {f: Hz, q: how clean the note is, 0 to 1, level: loudness}. */
+let nsdf=new Float32Array(0);
+function search(b,rate,fmin,fmax){
+ const n=b.length,hi=Math.min((n>>1)-2,Math.ceil(rate/fmin)),lo=Math.max(2,Math.floor(rate/fmax));
+ if(nsdf.length<hi+2)nsdf=new Float32Array(hi+2);
+ let e=0;for(let i=0;i<n;i++)e+=b[i]*b[i];
+ let m=2*e;
+ for(let t=0;t<hi+2;t++){
+  let r=0;for(let i=0,k=n-t;i<k;i++)r+=b[i]*b[i+t];
+  nsdf[t]=m>1e-12?2*r/m:0;
+  m-=b[t]*b[t]+b[n-1-t]*b[n-1-t];
+ }
+ let t=1;while(t<hi&&nsdf[t]>0)t++;
+ const peaks=[];let best=0;
+ while(t<hi){
+  while(t<hi&&nsdf[t]<=0)t++;
+  let p=-1;
+  while(t<hi&&nsdf[t]>0){if(nsdf[t]>nsdf[t-1]&&nsdf[t]>=nsdf[t+1]&&(p<0||nsdf[t]>nsdf[p]))p=t;t++}
+  if(p>=lo){const d=nsdf[p-1]-2*nsdf[p]+nsdf[p+1],u=nsdf[p-1]-nsdf[p+1],v=nsdf[p]-(d?u*u/(8*d):0);peaks.push([p+(d?u/(2*d):0),v]);best=Math.max(best,v)}
+ }
+ return peaks.find(k=>k[1]>=best*.93)??null;
+}
+function at(b,t){let r=0,m=0;for(let i=0,k=b.length-t;i<k;i++){const x=b[i],y=b[i+t];r+=x*y;m+=x*x+y*y}return m>0?2*r/m:0}
+function detect(rate){
+ let n=buf.length,mean=0,e=0;
+ for(let i=0;i<n;i++)mean+=buf[i];mean/=n;
+ for(let i=0;i<n;i++){buf[i]-=mean;e+=buf[i]*buf[i]}
+ const level=Math.sqrt(e/n);if(level<.00008)return null;
+ // Average out hiss above the notes this instrument can play.
+ const w=Math.max(1,Math.floor(rate/(range[1]*3)));let sum=0;
+ for(let i=0;i<w;i++)sum+=buf[i];
+ n-=w;for(let i=0;i<n;i++){const old=buf[i];buf[i]=sum/w;sum+=buf[i+w]-old}
+ const b=buf.subarray(0,n),sm=small.subarray(0,Math.floor(n/thin));
+ for(let i=0;i<sm.length;i++){let v=0;for(let k=0;k<thin;k++)v+=b[i*thin+k];sm[i]=v/thin}
+ const c=search(sm,rate/thin,...range),g=c&&refine(b,rate,Math.round(c[0]*thin));
+ // The note being followed, looked for directly, even when it is nearly buried.
+ let near=null;if(live){const p=rate/hz(cur);near=refine(b,rate,Math.round(p));if(Math.abs(near.f*p/rate-1)>.045)near=null}
+ return{...(g||{f:0,q:0}),level,near};
+}
+function refine(b,rate,p){
+ let y=at(b,p),x=at(b,p-1),z=at(b,p+1);const most=Math.max(4,p*.05);
+ for(let k=0;k<most&&(x>y||z>y);k++){if(x>y){p--;z=y;y=x;x=at(b,p-1)}else{p++;x=y;y=z;z=at(b,p+1)}}
+ const d=x-2*y+z;
+ return{f:rate/(p+(d<0?(x-z)/(2*d):0)),q:y};
+}
+
+/* Audio */
+let ctx,stream,an,buf,cur=null,pend=null,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
+async function start(){
+ if(starting)return;starting=true;$('start').disabled=true;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw{name:'Insecure'};
+  stream?.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  await ensureCtx();
+  an=ctx.createAnalyser();setWindow();
+  ctx.createMediaStreamSource(stream).connect(an);
+  const mine=stream;
+  // If the phone interrupts the microphone, pick it straight back up.
+  stream.getAudioTracks()[0].onended=()=>{if(stream===mine&&running&&!document.hidden)start()};
+  ctx.onstatechange=()=>{if(running&&!document.hidden&&ctx.state!=='running')ctx.resume().catch(()=>{})};
+  running=true;$('start').hidden=true;idle();keepAwake();
+ }catch(e){
+  stop();
+  say(e.name==='NotAllowedError'?'Microphone is blocked. Allow it for this site in your browser settings, then try again.':
+      e.name==='Insecure'?'Open this page with its https:// address. Phones only allow the microphone there.':
+      e.name==='NotFoundError'?'No microphone found.':'The microphone did not start. Close other apps using it and try again.');
+ }
+ starting=false;$('start').disabled=false;
+}
+async function ensureCtx(){ctx??=new (window.AudioContext||webkitAudioContext)();if(ctx.state!=='running')await ctx.resume()}
+function stop(){running=false;stream?.getTracks().forEach(t=>t.stop());$('start').hidden=false;wake?.release().catch(()=>{});wake=null}
+async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){stopTone();if(running){stop();resumeLater=true}}
+ else if(resumeLater&&!$('tuner').hidden){resumeLater=false;start()}
+});
+let resumeLater=false;
+
+function stopTone(){
+ if(!tone)return;const {o,g}=tone;tone=null;
+ g.gain.setTargetAtTime(0,ctx.currentTime,.03);o.stop(ctx.currentTime+.2);
+ reset();muteUntil=performance.now()+350;toneLabel();if(running)idle();
+}
+let muteUntil=0;
+async function playTone(){
+ stopTone();if(locked===null)return;await ensureCtx();
+ const o=ctx.createOscillator(),g=ctx.createGain();
+ // Extra harmonics keep the low strings audible on a small phone speaker.
+ o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7),new Float32Array([0,1,.7,.5,.35,.2,.12])));
+ o.frequency.value=hz(strings[locked].m);
+ g.gain.value=0;g.gain.setTargetAtTime(.5,ctx.currentTime,.03);
+ o.connect(g).connect(ctx.destination);o.start();tone={o,g};toneLabel();
+ const m=strings[locked].m;show(m);cls('');say('Playing '+name(m)+oct(m));$('nums').textContent=hz(m).toFixed(1)+' Hz';
+}
+function toneLabel(){
+ const b=$('tone'),t=strings;b.classList.toggle('on',!!tone);b.disabled=locked===null;
+ b.textContent=locked===null?'Tap a string to hear it':(tone?'Stop ':'Play ')+name(t[locked].m)+oct(t[locked].m);
+}
+
+/* Display */
+function say(t){if($('say').textContent!==t)$('say').textContent=t}
+function cls(c){$('read').className=c}
+function show(m){
+ if(shown===m)return;shown=m;const n=$('note');n.textContent=m===null?'–':name(m);
+ if(m!==null){const s=document.createElement('sub');s.textContent=oct(m);n.append(s)}
+}
+function idle(){
+ cls('');$('nums').textContent='';mark(locked);
+ if(locked!==null){show(strings[locked].m);say('Play this string')}
+ else{show(null);say(running?(strings?'Play any string':'Play any note'):'Ready when you are')}
+}
+function mark(i){[...$('strings').children].forEach((b,k)=>b.classList.toggle('on',k===i))}
+function build(){
+ const t=strings,box=$('strings'),two=!!t?.some(x=>x.row);box.replaceChildren();box.hidden=!t;$('tone').hidden=!t;
+ box.classList.toggle('two',two);if(t)box.style.gridTemplateColumns='repeat('+Math.max(...t.map(x=>x.c))+',minmax(0,1fr))';
+ t?.forEach((x,i)=>{
+  const m=x.m,b=document.createElement('button');b.className='s';b.setAttribute('aria-pressed',locked===i);
+  b.style.gridColumn=x.c;b.style.gridRow=x.row??(two?'1 / 3':1);
+  b.setAttribute('aria-label','String '+x.n+', '+name(m)+oct(m)+(x.dbl?', two strings':''));
+  b.append(name(m));const s=document.createElement('small');b.append(s);
+  b.onclick=()=>{const was=!!tone;locked=locked===i?null:i;reset();stopTone();build();idle();if(was&&locked!==null)playTone()};
+  box.append(b);
+ });
+ labels();toneLabel();
+}
+const two=()=>strings.some(x=>x.row);
+function labels(){[...$('strings').children].forEach((b,i)=>{b.classList.toggle('done',done.has(i));b.lastChild.textContent=done.has(i)?'✓':strings[i].dbl?'pair':two()?strings[i].n.split(' ')[1]:strings[i].n})}
+
+function reset(){cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
+
+/* Decide what the note is right now.
+   A new note has to be clear. Once we are following it, we keep following it as it fades. */
+function track(d,now){
+ const x=d&&d.f?midi(d.f):null,clear=x!==null&&d.q>.88&&d.level>.0007;
+ if(clear&&!live){cur=x;pend=null;live=true;okSince=0;if(trace.length)trace.push({gap:1,t:now});return hear(now)}
+ if(clear&&Math.abs(x-cur)>=.8){
+  // A different note: confirm it briefly. Octave jumps up wait longer, since fading strings can fake them.
+  if(!pend||Math.abs(pend.x-x)>.5)pend={x,t:now};
+  const oct=Math.abs(x-cur-12)<.4;
+  if(now-pend.t>=(oct?110:30)){cur=x;pend=null;okSince=0;lastText=0;trace.push({gap:1,t:now});return hear(now)}
+ }else pend=null;
+ if(live&&d?.near&&d.near.q>.5){
+  // Steady when still, immediate when a clear pitch moves, extra steady when it is faint.
+  const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.max(0,Math.min(1,(d.near.q-.45)/.45))**2;
+  cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));
+  return hear(now);
+ }
+ // Gone quiet: leave the last reading on screen, greyed, until the next note.
+ if(live&&now-lastHeard>400){live=false;okSince=0;pend=null;cls('')}
+}
+function hear(now){
+ const t=strings,x=cur;let i=null,target=Math.round(x);
+ if(t){i=locked??t.reduce((b,m,k)=>Math.abs(m.m-x)<Math.abs(t[b].m-x)?k:b,0);target=t[i].m}
+ else if(shown!==null&&Math.abs(shown-x)<.56)target=shown;
+ const c=(x-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);
+ lastHeard=now;wasOk=ok;if(shown!==target){show(target);lastText=0}
+ mark(i);cls(ok?'ok':'off');
+ say(ok?'In tune':c<0?(Math.abs(c)>150?'Much too low, tighten':'Too low, tighten'):(c>150?'Much too high, loosen':'Too high, loosen'));
+ if(now-lastText>90){lastText=now;const r=Math.round(c);$('nums').textContent=(r>0?'+':r<0?'−':'')+Math.abs(r)+' cents, '+hz(x).toFixed(1)+' Hz'}
+ trace.push({t:now,c,ok});
+ if(!ok)okSince=0;else if(!okSince)okSince=now;
+ else if(i!==null&&now-okSince>500&&!done.has(i)){done.add(i);labels();navigator.vibrate?.(40)}
+}
+
+const cv=$('trace'),g=cv.getContext('2d');let W=0,H=0;
+new ResizeObserver(()=>{const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}).observe(cv);
+const css=getComputedStyle(document.documentElement),C=k=>css.getPropertyValue(k).trim();
+const col={line:C('--line'),muted:C('--muted'),ok:C('--ok'),off:C('--off'),panel:C('--panel')};
+const SPAN=5000;            // ms of history on screen
+function draw(now){
+ g.clearRect(0,0,W,H);const mid=W/2,k=(W/2-14)/50,top=26;
+ g.fillStyle=col.panel;g.fillRect(mid-IN_TUNE*k,top,IN_TUNE*k*2,H-top);
+ g.font='13px system-ui,sans-serif';g.textAlign='center';g.fillStyle=col.muted;g.strokeStyle=col.line;g.lineWidth=1;
+ for(const c of[-50,-25,0,25,50]){const x=mid+c*k;g.fillText(c===-50?'low':c===50?'high':c===0?'0':Math.abs(c),x,13);g.beginPath();g.moveTo(x,top);g.lineTo(x,H);g.stroke()}
+ while(trace.length>1&&now-trace[0].t>SPAN)trace.shift();
+ const X=p=>mid+Math.max(-50,Math.min(50,p.c))*k,Y=p=>top+9+(now-p.t)/SPAN*(H-top-9);
+ g.lineWidth=4;g.lineCap='round';
+ for(let i=1;i<trace.length;i++){const a=trace[i-1],b=trace[i];if(a.gap||b.gap||b.t-a.t>450)continue;
+  g.globalAlpha=Math.max(.08,1-(now-b.t)/SPAN);g.strokeStyle=b.ok?col.ok:col.off;g.beginPath();g.moveTo(X(a),Y(a));g.lineTo(X(b),Y(b));g.stroke()}
+ g.globalAlpha=1;
+ const l=trace[trace.length-1];
+ if(l&&!l.gap){g.beginPath();g.arc(X(l),top+9,live?9:7,0,7);
+  if(live){g.fillStyle=l.ok?col.ok:col.off;g.fill()}else{g.fillStyle=C('--bg');g.fill();g.lineWidth=2;g.strokeStyle=col.muted;g.stroke()}}
+}
+let lastRun=0,gap=0;
+function loop(now){
+ requestAnimationFrame(loop);
+ if(running){
+  if(!tone&&now>muteUntil&&now-lastRun>=gap){
+   const t0=performance.now();lastRun=now;
+   an.getFloatTimeDomainData(buf);track(detect(ctx.sampleRate),now);
+   gap=Math.min(60,(performance.now()-t0)*2);   // every screen refresh, easing off only on slow phones
+  }
+  draw(now);
+ }
+}
+
+/* Controls */
+for(const k in INSTRUMENTS)$('inst').append(new Option(k,k,false,k===inst));
+function pick(t){
+ stopTone();locked=null;done.clear();reset();choose(t);
+ $('tuning').replaceChildren(...Object.keys(INSTRUMENTS[inst].t).map(k=>new Option(k,k,false,k===tuning)));
+ $('tuning').disabled=$('tuning').length<2;build();idle();
+}
+$('inst').onchange=e=>{inst=e.target.value;store.set('inst',inst);pick(store.get('tuning:'+inst))};
+$('tuning').onchange=e=>{store.set('tuning:'+inst,e.target.value);pick(e.target.value)};
+function setA4(d){a4=Math.max(430,Math.min(450,a4+d));store.set('a4',a4);$('a4').textContent='A='+a4;done.clear();reset();choose(tuning);labels();if(d&&tone)playTone()}
+$('down').onclick=()=>setA4(-1);$('up').onclick=()=>setA4(1);
+$('start').onclick=start;$('tone').onclick=()=>tone?stopTone():playTone();
+pick(store.get('tuning:'+inst,store.get('tuning')));setA4(0);requestAnimationFrame(loop);
+
+/* ---------- Chords ---------- */
+// name, heading, notes as [half steps above root, letters above root], notes that may be left out
+const Q=[['maj','',[[0,0],[4,2],[7,4]]],['m','m',[[0,0],[3,2],[7,4]]],['7','7',[[0,0],[4,2],[7,4],[10,6]],[7]],['m7','m7',[[0,0],[3,2],[7,4],[10,6]],[7]],
+ ['maj7','maj7',[[0,0],[4,2],[7,4],[11,6]],[7]],['5','5',[[0,0],[7,4]]],
+ ['sus2','sus2',[[0,0],[2,1],[7,4]]],['sus4','sus4',[[0,0],[5,3],[7,4]]],['6','6',[[0,0],[4,2],[7,4],[9,5]],[7]],['m6','m6',[[0,0],[3,2],[7,4],[9,5]],[7]],
+ ['9','9',[[0,0],[4,2],[7,4],[10,6],[2,1]],[7]],['add9','add9',[[0,0],[4,2],[7,4],[2,1]],[7]],
+ ['m9','m9',[[0,0],[3,2],[7,4],[10,6],[2,1]],[7]],['maj9','maj9',[[0,0],[4,2],[7,4],[11,6],[2,1]],[7]],['dim','dim',[[0,0],[3,2],[6,4]]],
+ ['m7♭5','m7♭5',[[0,0],[3,2],[6,4],[10,6]]],['dim7','dim7',[[0,0],[3,2],[6,4],[9,6]]],['aug','aug',[[0,0],[4,2],[8,4]]]]
+ .map(([id,suf,notes,opt=[]])=>({id,suf,notes,opt}));
+const FLATS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'],SHARPS=['C','C♯','D','E♭','E','F','F♯','G','G♯','A','B♭','B'];
+// Name a black-key chord whichever way needs the fewest sharps and flats.
+const rootName=(r,q)=>{
+ const usual=(q.notes.some(n=>n[0]===3)?SHARPS:FLATS)[r],cost=x=>q.notes.map(n=>spell(x,n)).join('').replace(/[A-G]/g,'').length;
+ return[usual,NAMES[r],'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')[r]].reduce((a,b)=>cost(b)<cost(a)?b:a);
+};
+function spell(root,[semi,step]){
+ const L='CDEFGAB',N=[0,2,4,5,7,9,11],base=L.indexOf(root[0]),acc=root[1]==='♯'?1:root[1]==='♭'?-1:0,k=(base+step)%7;
+ const d=((N[base]+acc+semi-N[k])%12+18)%12-6;
+ return L[k]+(d>0?'♯'.repeat(d):'♭'.repeat(-d));
+}
+// The usual open shapes for standard tuning, low string to high. Everything else is worked out below.
+const OPEN={
+ C:{maj:'x32010',7:'x32310',maj7:'x32000',sus2:'x30013',sus4:'x33011',6:'x32210',9:'x32330',add9:'x32030',maj9:'x30000',aug:'x32110'},
+ D:{maj:'xx0232',m:'xx0231',7:'xx0212',m7:'xx0211',maj7:'xx0222',5:'xx023x',sus2:'xx0230',sus4:'xx0233',6:'xx0202',m6:'xx0201',dim:'xx0131','m7♭5':'xx0111',dim7:'xx0101',aug:'xx0332'},
+ E:{maj:'022100',m:'022000',7:'020100',m7:'020000',maj7:'021100',5:'022xxx',sus2:'024400',sus4:'022200',6:'022120',m6:'022020',9:'020102',add9:'022102',m9:'020002',aug:'032110'},
+ F:{maj:'133211',m:'133111',7:'131211',m7:'131111',maj7:'xx3210',sus4:'133311'},
+ G:{maj:'320003',m:'355333',7:'320001',maj7:'320002',sus4:'330013',6:'320000',add9:'300203'},
+ A:{maj:'x02220',m:'x02210',7:'x02020',m7:'x02010',maj7:'x02120',5:'x022xx',sus2:'x02200',sus4:'x02230',6:'x02222',m6:'x02212',9:'x02423',add9:'x02420',dim:'x0121x','m7♭5':'x01213',dim7:'x01212',aug:'x03221'},
+ B:{maj:'x24442',m:'x24432',7:'x21202',m7:'x20202',maj7:'x24342',sus4:'x24452',9:'x21222',dim:'x2343x','m7♭5':'x2323x'}};
+const UKE={C:{maj7:'0002',m:'0333'},D:{m7:'2213',7:'2223'},E:{maj:'4442',m:'0432'},F:{m:'1013',maj7:'2413'},G:{m:'0231'},A:{m7:'0000',7:'0100'},B:{m:'4222'}};
+// [usual shapes, strings they are for, how to describe it when the same shape is moved to another tuning]
+const KNOWN=[[OPEN,G,'on a standard-tuned guitar'],[UKE,[67,60,64,69],'on a standard ukulele'],[UKE,[55,60,64,69],'on a standard ukulele']];
+const FRETTED=['Guitar','12-string guitar','7-string guitar','8-string guitar','Ukulele','Baritone ukulele','Mandolin','5-string banjo','Tenor banjo'];
+
+/* Work out how a hand would hold a shape: which fingers, and whether the first finger lies flat.
+   Shapes are fret numbers per string; -1 = not played, 0 = open. Returns null if it can't be held. */
+function hold(fr){
+ const dn=fr.map((f,i)=>({f,i})).filter(x=>x.f>0);if(!dn.length)return{barre:null,fingers:fr.map(()=>0),n:0,lo:0,hi:0};
+ const lo=Math.min(...dn.map(x=>x.f)),hi=Math.max(...dn.map(x=>x.f)),at=dn.filter(x=>x.f===lo),a=at[0].i,z=at[at.length-1].i;
+ const can=at.length>1&&fr.slice(a,z+1).every(f=>f>=lo);
+ let last=fr.length-1;while(fr[last]<0)last--;
+ const flat=can&&(dn.length>4||(z===last&&at.length===z-a+1&&(hi>lo||at.length>3)));
+ // One finger can also lie across the top strings behind the others, as in B9 or C9.
+ let run=last;while(run>0&&fr[run-1]===fr[last])run--;
+ const top=!flat&&dn.length>4&&fr[last]>lo&&last-run>=1?[run,last]:null;
+ const list=(flat?dn.filter(x=>x.f>lo):top?dn.filter(x=>x.i<=run):dn).sort((p,q)=>p.f-q.f||p.i-q.i),n=list.length+(flat?1:0);
+ if(n>4||hi-lo>3)return null;
+ const fingers=fr.map(()=>0);let prev=0;
+ if(flat){at.forEach(x=>fingers[x.i]=1);prev=1}
+ list.forEach((x,k)=>{prev=Math.min(Math.max(prev+1,x.f-lo+1),4-(list.length-1-k));fingers[x.i]=prev});
+ if(top)for(let i=run;i<=last;i++)fingers[i]=fingers[run];
+ return{barre:flat?[a,z,lo]:top?[...top,fr[last]]:null,fingers,n,lo,hi};
+}
+function shapes(ins,tun,root,q){
+ const full=INSTRUMENTS[ins].t[tun],pad=Math.max(0,full.length-6),a=full.slice(pad),guitar=a.length===6,drone=ins==='5-string banjo';
+ const pcs=q.notes.map(n=>(root+n[0])%12),free=q.opt.map(n=>(root+n)%12);
+ if(!guitar&&q.notes.length>4)free.push(root);          // four strings can't hold five notes
+ const need=pcs.filter(p=>!free.includes(p)),found=new Map();
+ const known=KNOWN.find(k=>k[1].length===a.length&&a.every((m,i)=>k[1][i]-m===k[1][0]-a[0])),std=known?((known[1][0]-a[0])%12+12)%12:0,plain=guitar&&known;
+ const rate=(fr)=>{
+  const on=fr.map((f,i)=>f<0?null:a[i]+f),pl=on.filter(x=>x!==null),have=new Set(pl.map(m=>m%12));
+  if(pl.length<(!guitar?2:q.id==='5'?3:4)||need.some(p=>!have.has(p)))return null;
+  const h=hold(fr);if(!h)return null;
+  const mute=fr.filter((f,i)=>f<0&&!(drone&&i===0)).length,open=fr.filter(f=>f===0).length;
+  let c=h.lo*.9+h.n*.5+(h.barre?1:0)+(h.hi-h.lo)*.5+mute*(guitar?(q.id==='5'?0:1.5):16)+pcs.filter(p=>!have.has(p)).length*2;
+  // Standard guitar's good open shapes are listed above, so beyond those prefer movable ones.
+  c+=plain?open*3.5:h.lo>4?open*3:h.lo>2?0:-open*.4;
+  if(guitar&&Math.min(...pl)%12!==root)c+=8;
+  return{fr,c,...h};
+ };
+ for(let b=1;b<=10;b++){
+  const opts=a.map((m,i)=>{
+   const o=[];if(pcs.includes(m%12))o.push(0);
+   if(!(drone&&i===0))for(let f=b;f<b+4;f++)if(pcs.includes((m+f)%12))o.push(f);
+   o.push(-1);return o});
+  const go=(i,fr)=>{
+   if(i===a.length){const k=fr.join();if(!found.has(k))found.set(k,rate([...fr]));return}
+   for(const f of opts[i]){
+    // Skipped strings only at the edges, so a strum stays clean.
+    if(f<0){const started=fr.some((x,j)=>x>=0&&!(drone&&j===0));if(started&&q.id!=='5'&&(guitar||i<a.length-1))continue}
+    else if(i&&fr[i-1]<0&&fr.some((x,j)=>x>=0&&!(drone&&j===0)))continue;
+    fr.push(f);go(i+1,fr);fr.pop();
+   }
+  };go(0,[]);
+ }
+ // Best shape at each position on the neck, lowest first.
+ const best={};for(const v of found.values())if(v&&(!best[v.lo]||v.c<best[v.lo].c))best[v.lo]=v;
+ let out=Object.values(best).sort((x,y)=>x.c-y.c),lim=out.length?out[0].c+13:0;
+ out=[out[0],...out.slice(1).filter(v=>v.c<lim).sort((x,y)=>x.lo-y.lo)].filter(Boolean);
+ if(known){
+  const o=known[0][FLATS[(root+std)%12]]?.[q.id];
+  if(o){const fr=[...o].map(c=>c==='x'?-1:+c);out=[{fr,...hold(fr)},...out.filter(v=>v.fr.join()!==fr.join()&&v.lo!==hold(fr).lo)]}
+ }
+ return{list:out.slice(0,6).map(v=>({...v,fr:[...Array(pad).fill(-1),...v.fr],fingers:[...Array(pad).fill(0),...v.fingers],barre:v.barre&&[v.barre[0]+pad,v.barre[1]+pad,v.barre[2]]})),midi:full,std,where:known?.[2]};
+}
+
+let cinst=store.get('cinst',''),ctun,croot=+store.get('croot',0),cq=Q.find(q=>q.id===store.get('cq'))||Q[0],cset,ci=0;
+if(!FRETTED.includes(cinst))cinst='Guitar';if(!(croot>=0&&croot<12))croot=0;
+function setC(ins,t){
+ cinst=ins;const k=Object.keys(INSTRUMENTS[ins].t);ctun=k.includes(t)?t:k[0];$('cinst').value=ins;
+ $('ctun').replaceChildren(...k.map(x=>new Option(x,x,false,x===ctun)));$('ctun').disabled=k.length<2;store.set('cinst',ins);showChord();
+}
+function showChord(){
+ cset=shapes(cinst,ctun,croot,cq);ci=0;const rn=rootName(croot,cq),names=cq.notes.map(n=>spell(rn,n));
+ $('cname').textContent=rn+cq.suf;
+ $('cinfo').textContent='Notes: '+names.join(' ')+(cset.std?' · same shape as '+rootName((croot+cset.std)%12,cq)+cq.suf+' '+cset.where:'');
+ [...$('roots').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===croot));
+ [...$('quals').children].forEach((b,i)=>b.setAttribute('aria-pressed',Q[i]===cq));
+ store.set('croot',croot);store.set('cq',cq.id);drawShape();
+}
+function drawShape(){
+ const v=cset.list[ci],n=cset.list.length,m=cset.midi,svg=$('dia');$('prev').disabled=$('next').disabled=n<2;$('strum').disabled=!v;
+ $('strum').textContent=v?'Strum'+(n>1?' ('+(ci+1)+' of '+n+')':''):'No playable shape';
+ if(!v){svg.innerHTML='';return}
+ const rn=rootName(croot,cq),spelled=p=>{const k=cq.notes.find(x=>(croot+x[0])%12===p);return spell(rn,k)};
+ const S=m.length,w=Math.min(34,190/(S-1)),x0=120-w*(S-1)/2,y0=30,fh=39,rows=5,first=v.hi<=rows?1:v.lo,X=i=>x0+i*w,Y=f=>y0+(f-first+.5)*fh;
+ let h='';
+ for(let i=0;i<S;i++)h+=`<line x1="${X(i)}" x2="${X(i)}" y1="${y0}" y2="${y0+rows*fh}" stroke="var(--muted)" stroke-width="${(2.6-1.6*i/(S-1)).toFixed(1)}"/>`;
+ for(let f=0;f<=rows;f++)h+=`<line x1="${X(0)}" x2="${X(S-1)}" y1="${y0+f*fh}" y2="${y0+f*fh}" stroke="${f||first>1?'var(--line)':'var(--text)'}" stroke-width="${f||first>1?2:6}"/>`;
+ if(first>1)h+=`<text x="${X(0)-24}" y="${Y(first)+5}" style="font-size:14px">fr ${first}</text>`;
+ const R=Math.min(14,w*.46);
+ if(v.barre)h+=`<rect x="${X(v.barre[0])-R}" y="${Y(v.barre[2])-R}" width="${(v.barre[1]-v.barre[0])*w+2*R}" height="${2*R}" rx="${R}" fill="var(--text)"/>`;
+ v.fr.forEach((f,i)=>{
+  const pc=(m[i]+f)%12,rt=f>=0&&pc===croot;
+  if(f<0)h+=`<text x="${X(i)}" y="20" style="font-size:16px;fill:var(--muted)">×</text>`;
+  else{
+   if(f===0)h+=`<circle cx="${X(i)}" cy="15" r="6" fill="none" stroke="${rt?'var(--ok)':'var(--text)'}" stroke-width="2"/>`;
+   else h+=`<circle cx="${X(i)}" cy="${Y(f)}" r="${R}" fill="${rt?'var(--ok)':'var(--text)'}"/><text x="${X(i)}" y="${Y(f)+5}" style="font-size:15px;font-weight:700;fill:var(--bg)">${v.fingers[i]}</text>`;
+   h+=`<text x="${X(i)}" y="${y0+rows*fh+20}" style="font-size:14px;${rt?'fill:var(--ok);font-weight:700':''}">${spelled(pc)}</text>`;
+  }});
+ svg.innerHTML=h;
+ svg.setAttribute('aria-label','Low to high: '+v.fr.map(f=>f<0?'not played':f?'fret '+f:'open').join(', '));
+}
+// Plucked-string sound, made on the phone so it works offline.
+let ringing=[];
+async function strum(){
+ const v=cset.list[ci];if(!v)return;await ensureCtx();
+ ringing.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,.02));ringing=[];
+ const R=ctx.sampleRate;let k=0;
+ v.fr.forEach((f,i)=>{
+  if(f<0)return;const P=R/hz(cset.midi[i]+f)-.5,n=Math.floor(P),fr=P-n,N=Math.floor(R*2.6),buf=ctx.createBuffer(1,N,R),d=buf.getChannelData(0);
+  let y=0;for(let j=0;j<=n+1;j++){y=.5*y+.5*(Math.random()*2-1);d[j]=y}
+  // Each cycle repeats the last one slightly softened, read between samples so it is in tune.
+  const L=j=>d[j-n]*(1-fr)+d[j-n-1]*fr;
+  for(let j=n+2;j<N;j++)d[j]=.4985*(L(j)+(j>n+2?L(j-1):L(j)));
+  const o=ctx.createBufferSource(),g=ctx.createGain();o.buffer=buf;g.gain.value=.32;
+  g.gain.setTargetAtTime(0,ctx.currentTime+2,.18);o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+.03+.04*k++);ringing.push(g);
+ });
+}
+for(const k of FRETTED)$('cinst').append(new Option(k,k));
+NAMES.forEach((_,i)=>{const b=document.createElement('button'),two=FLATS[i]!==NAMES[i]||NAMES[i].length>1;
+ b.textContent=two?NAMES[i]+'/'+['','D♭','','E♭','','','G♭','','A♭','','B♭'][i]:NAMES[i];b.className=two?'acc':'';b.onclick=()=>{croot=i;showChord()};$('roots').append(b)});
+Q.forEach(q=>{const b=document.createElement('button');b.textContent=q.id==='maj'?'major':q.id==='m'?'minor':q.id;b.onclick=()=>{cq=q;showChord()};$('quals').append(b)});
+$('cinst').onchange=e=>setC(e.target.value,store.get('tuning:'+e.target.value));$('ctun').onchange=e=>setC(cinst,e.target.value);
+const step=d=>{const n=cset.list.length;if(n>1){ci=(ci+d+n)%n;drawShape()}};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('strum').onclick=strum;
+{let x0=null,y0;$('dia').onpointerdown=e=>{x0=e.clientX;y0=e.clientY};$('dia').onpointerup=e=>{const dx=e.clientX-x0;if(x0!==null&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(e.clientY-y0))step(dx<0?1:-1);x0=null}}
+
+/* Tabs. The microphone is switched off while you look at chords and comes back with the tuner. */
+let micBack=false,synced=null;
+function tab(c){
+ const was=!$('chords').hidden;$('tuner').hidden=c;$('chords').hidden=!c;$('tabT').setAttribute('aria-selected',!c);$('tabC').setAttribute('aria-selected',c);store.set('tab',c?'c':'t');
+ if(c){
+  stopTone();if(running){micBack=true;stop();reset();idle()}
+  // Follow the tuner's instrument when it has changed and has chord shapes.
+  const key=inst+'|'+tuning;if(synced!==key&&FRETTED.includes(inst)){synced=key;setC(inst,tuning)}else if(!was&&!cset)setC(cinst,store.get('tuning:'+cinst));
+ }else{ringing.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,.02));ringing=[];if(micBack){micBack=false;start()}}
+ scrollTo(0,0);
+}
+$('tabT').onclick=()=>tab(false);$('tabC').onclick=()=>tab(true);tab(store.get('tab')==='c');
+
+/* Offline copy */
+if('serviceWorker'in navigator&&isSecureContext){
+ const had=navigator.serviceWorker.controller;
+ navigator.serviceWorker.oncontrollerchange=()=>{if(had)$('footText').textContent='Update ready. Close and reopen to use it.'};
+ navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Saved on this device. Works offline.';navigator.storage?.persist?.().catch(()=>{})})
+ .catch(()=>{$('footText').textContent='Could not save for offline use. Reload while connected.'});
+}else $('footText').textContent='Open with https:// to use the microphone and save offline.';
+</script>
+</body>
+</html>
