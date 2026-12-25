@@ -1,6 +1,6 @@
 // Keeps a full copy of the tuner on the phone. Opens from that copy first,
-// then quietly refreshes it when your computer is reachable.
-const CACHE = 'jubal-v2';
+// then quietly refreshes it when online.
+const CACHE = 'jubal-v3';
 const FILES = ['./', 'manifest.json', 'privacy.html', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));

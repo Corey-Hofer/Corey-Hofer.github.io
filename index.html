@@ -48,9 +48,13 @@ select:disabled{opacity:1;color:var(--muted)}
 .s[aria-pressed=true] small{color:var(--bg)}
 .s.done small{color:var(--ok);font-weight:650}
 .s[aria-pressed=true].done small{color:#17603a}
-#tone{flex:1;min-width:0;line-height:1.2}
+#tone{flex:1;min-width:0;line-height:1.2;padding:0 6px}
+#auto{padding:0 14px}
+#auto[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:650}
 #tone.on{background:var(--text);color:var(--bg)}
 #foot a{color:inherit;display:inline-block;padding:4px 2px}
+#foot button{all:unset;cursor:pointer;text-decoration:underline;padding:6px 4px}
+#foot button:focus-visible{outline:2px solid var(--text)}
 #foot{font-size:13px;color:var(--muted);text-align:center;margin:0;min-height:18px}
 nav{position:fixed;inset:auto 0 0;height:calc(54px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;justify-content:center;background:var(--panel);border-top:1px solid var(--line)}
 nav button{flex:1;max-width:260px;border:0;border-radius:0;background:none;color:var(--muted);box-shadow:inset 0 3px 0 transparent}
@@ -87,12 +91,13 @@ nav button:focus-visible{outline-offset:-4px}
  <div id="stage"><canvas id="trace" aria-hidden="true"></canvas><button id="start">Turn on microphone</button></div>
  <div id="strings" role="group" aria-label="Strings, low to high"></div>
  <div class="row" id="bottom">
-  <button id="tone" disabled>Tap a string to hear it</button>
+  <button id="auto" aria-pressed="true">Auto</button>
+  <button id="tone" disabled>Play note</button>
   <div class="ref" role="group" aria-label="Reference pitch for A4">
    <button id="down" aria-label="Lower reference pitch">−</button><output id="a4"></output><button id="up" aria-label="Raise reference pitch">+</button>
   </div>
  </div>
- <p id="foot"><span id="footText"></span> <a href="privacy.html">Privacy policy</a></p>
+ <p id="foot"><span id="footText"></span> <button id="micOff" hidden>Turn off mic</button> <a href="privacy.html">Privacy policy</a></p>
 </main>
 <main id="chords" role="tabpanel" aria-labelledby="tabC" hidden>
  <div class="row">
@@ -159,9 +164,9 @@ function choose(t){
 let thin=2;
 function setWindow(){
  const x=ctx.sampleRate>50000?2:1;
- an.fftSize=(range[0]<45?8192:range[0]<120?4096:2048)*x;buf=new Float32Array(an.fftSize);small=new Float32Array(an.fftSize/(2*x));thin=2*x;
+ an.fftSize=(range[0]<45?8192:range[0]<120?4096:2048)*x;const n=an.fftSize;an.fftSize=Math.min(32768,n*2);big=new Float32Array(an.fftSize);buf=big.subarray(big.length-n);small=new Float32Array(n/(2*x));thin=2*x;past=[];makeFFT(small.length*2);
 }
-let small;
+let small,big,past=[];
 let locked=null, done=new Set();
 const hz=m=>a4*2**((m-69)/12), midi=f=>69+12*Math.log2(f/a4);
 const name=m=>NAMES[m%12], oct=m=>Math.floor(m/12)-1;
@@ -192,6 +197,7 @@ function search(b,rate,fmin,fmax){
 }
 function at(b,t){let r=0,m=0;for(let i=0,k=b.length-t;i<k;i++){const x=b[i],y=b[i+t];r+=x*y;m+=x*x+y*y}return m>0?2*r/m:0}
 function detect(rate){
+ mixed=null;if(live)mixed=partials(rate);
  let n=buf.length,mean=0,e=0;
  for(let i=0;i<n;i++)mean+=buf[i];mean/=n;
  for(let i=0;i<n;i++){buf[i]-=mean;e+=buf[i]*buf[i]}
@@ -202,10 +208,11 @@ function detect(rate){
  n-=w;for(let i=0;i<n;i++){const old=buf[i];buf[i]=sum/w;sum+=buf[i+w]-old}
  const b=buf.subarray(0,n),sm=small.subarray(0,Math.floor(n/thin));
  for(let i=0;i<sm.length;i++){let v=0;for(let k=0;k<thin;k++)v+=b[i*thin+k];sm[i]=v/thin}
+ const fresh=newNote(sm,rate/thin,clock);
  const c=search(sm,rate/thin,...range),g=c&&refine(b,rate,Math.round(c[0]*thin));
  // The note being followed, looked for directly, even when it is nearly buried.
  let near=null;if(live){const p=rate/hz(cur);near=refine(b,rate,Math.round(p));if(Math.abs(near.f*p/rate-1)>.045)near=null}
- return{...(g||{f:0,q:0}),level,near};
+ return{...(g||{f:0,q:0}),level,near,fresh,mixed};
 }
 function refine(b,rate,p){
  let y=at(b,p),x=at(b,p-1),z=at(b,p+1);const most=Math.max(4,p*.05);
@@ -215,35 +222,44 @@ function refine(b,rate,p){
 }
 
 /* Audio */
-let ctx,stream,an,buf,cur=null,pend=null,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
-async function start(){
+let ctx,stream,an,buf,cur=null,pend=null,peak=0,switched=0,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
+// auto = started by the app rather than by a tap.
+async function start(auto){
  if(starting)return;starting=true;$('start').disabled=true;
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw{name:'Insecure'};
   stream?.getTracks().forEach(t=>t.stop());
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  await ensureCtx();
+  await ensureCtx(auto===true);
   an=ctx.createAnalyser();setWindow();
   ctx.createMediaStreamSource(stream).connect(an);
   const mine=stream;
   // If the phone interrupts the microphone, pick it straight back up.
-  stream.getAudioTracks()[0].onended=()=>{if(stream===mine&&running&&!document.hidden)start()};
-  ctx.onstatechange=()=>{if(running&&!document.hidden&&ctx.state!=='running')ctx.resume().catch(()=>{})};
-  running=true;$('start').hidden=true;idle();keepAwake();
+  stream.getAudioTracks()[0].onended=()=>{if(stream===mine&&running&&!document.hidden)start(true)};
+  ctx.onstatechange=()=>{if(waiting&&ctx.state==='running'){waiting=false;if(running&&!live)idle()}else if(running&&!document.hidden&&ctx.state!=='running')ctx.resume().catch(()=>{})};
+  running=true;$('start').hidden=true;$('micOff').hidden=false;store.set('mic','1');idle();keepAwake();
+  // Some browsers hold sound back until the first touch.
+  if(ctx.state!=='running'){waiting=true;say('Tap anywhere to start listening')}
  }catch(e){
   stop();
-  say(e.name==='NotAllowedError'?'Microphone is blocked. Allow it for this site in your browser settings, then try again.':
+  if(auto===true)idle();
+  else say(e.name==='NotAllowedError'?'Microphone is blocked. Allow it for this site in your browser settings, then try again.':
       e.name==='Insecure'?'Open this page with its https:// address. Phones only allow the microphone there.':
       e.name==='NotFoundError'?'No microphone found.':'The microphone did not start. Close other apps using it and try again.');
  }
  starting=false;$('start').disabled=false;
 }
-async function ensureCtx(){ctx??=new (window.AudioContext||webkitAudioContext)();if(ctx.state!=='running')await ctx.resume()}
-function stop(){running=false;stream?.getTracks().forEach(t=>t.stop());$('start').hidden=false;wake?.release().catch(()=>{});wake=null}
+let waiting=false;
+async function ensureCtx(auto){
+ ctx??=new (window.AudioContext||webkitAudioContext)();if(ctx.state==='running')return;
+ const go=ctx.resume();go.catch(()=>{});if(auto)await Promise.race([go,new Promise(r=>setTimeout(r,500))]);else await go;
+}
+for(const ev of ['pointerup','keydown'])document.addEventListener(ev,()=>{if(waiting)ctx.resume().catch(()=>{})},true);
+function stop(){running=waiting=false;$('micOff').hidden=true;stream?.getTracks().forEach(t=>t.stop());$('start').hidden=false;wake?.release().catch(()=>{});wake=null}
 async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopTone();if(running){stop();resumeLater=true}}
- else if(resumeLater&&!$('tuner').hidden){resumeLater=false;start()}
+ else if(resumeLater&&!$('tuner').hidden){resumeLater=false;start(true)}
 });
 let resumeLater=false;
 
@@ -265,7 +281,7 @@ async function playTone(){
 }
 function toneLabel(){
  const b=$('tone'),t=strings;b.classList.toggle('on',!!tone);b.disabled=locked===null;
- b.textContent=locked===null?'Tap a string to hear it':(tone?'Stop ':'Play ')+name(t[locked].m)+oct(t[locked].m);
+ b.textContent=locked===null?'Play note':(tone?'Stop ':'Play ')+name(t[locked].m)+oct(t[locked].m);
 }
 
 /* Display */
@@ -277,12 +293,12 @@ function show(m){
 }
 function idle(){
  cls('');$('nums').textContent='';mark(locked);
- if(locked!==null){show(strings[locked].m);say('Play this string')}
+ if(locked!==null){show(strings[locked].m);say(running?'Only listening for this string':'Ready when you are')}
  else{show(null);say(running?(strings?'Play any string':'Play any note'):'Ready when you are')}
 }
 function mark(i){[...$('strings').children].forEach((b,k)=>b.classList.toggle('on',k===i))}
 function build(){
- const t=strings,box=$('strings'),two=!!t?.some(x=>x.row);box.replaceChildren();box.hidden=!t;$('tone').hidden=!t;
+ const t=strings,box=$('strings'),two=!!t?.some(x=>x.row);box.replaceChildren();box.hidden=!t;$('tone').hidden=$('auto').hidden=!t;$('auto').setAttribute('aria-pressed',locked===null);
  box.classList.toggle('two',two);if(t)box.style.gridTemplateColumns='repeat('+Math.max(...t.map(x=>x.c))+',minmax(0,1fr))';
  t?.forEach((x,i)=>{
   const m=x.m,b=document.createElement('button');b.className='s';b.setAttribute('aria-pressed',locked===i);
@@ -297,24 +313,91 @@ function build(){
 const two=()=>strings.some(x=>x.row);
 function labels(){[...$('strings').children].forEach((b,i)=>{b.classList.toggle('done',done.has(i));b.lastChild.textContent=done.has(i)?'✓':strings[i].dbl?'pair':two()?strings[i].n.split(' ')[1]:strings[i].n})}
 
-function reset(){cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
+/* Hearing a new string while others still ring.
+   Compare the sound now with the sound just before: whatever has been added is the new string. */
+let clock=0,mixed=null,cosT,sinT,hannT,taper,re,im;
+function makeFFT(n){
+ cosT=new Float32Array(n/2);sinT=new Float32Array(n/2);for(let i=0;i<n/2;i++){cosT[i]=Math.cos(2*Math.PI*i/n);sinT[i]=Math.sin(2*Math.PI*i/n)}
+ re=new Float32Array(n);im=new Float32Array(n);hannT=new Float32Array(n/2);for(let i=0;i<n/2;i++)hannT[i]=.5-.5*Math.cos(2*Math.PI*(i+.5)/(n/2));
+ re.fill(0);im.fill(0);re.set(hannT);fft();for(let i=0;i<n;i++){re[i]=re[i]*re[i]+im[i]*im[i];im[i]=0}fft();taper=re.slice(0,n/4);
+}
+function fft(){
+ const n=re.length;
+ for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let L=2;L<=n;L<<=1){const h=L>>1,st=n/L;for(let i=0;i<n;i+=L)for(let k=0;k<h;k++){
+  const c=cosT[k*st],d=sinT[k*st],a=i+k,b=a+h,x=re[b]*c+im[b]*d,y=im[b]*c-re[b]*d;re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y}}
+}
+function newNote(sm,rate,now){
+ const n=re.length,h=n>>1;re.fill(0);im.fill(0);for(let i=0;i<sm.length;i++)re[i]=sm[i]*hannT[i];fft();
+ const P=new Float32Array(h);let sum=0;for(let i=0;i<h;i++){P[i]=re[i]*re[i]+im[i]*im[i];sum+=P[i]}
+ past.push({t:now,P,sum});while(past.length&&now-past[0].t>500)past.shift();
+ const wait=sm.length/rate*1000+25;let ref=null;for(const q of past)if(now-q.t>=wait)ref=q;
+ if(!ref)return null;
+ let add=0;for(let i=0;i<h;i++){const d=Math.max(0,P[i]-ref.P[i]);re[i]=d;add+=d;im[i]=0}
+ if(add<ref.sum*.22)return null;
+ re[h]=0;im[h]=0;for(let i=1;i<h;i++){re[n-i]=re[i];im[n-i]=0}
+ fft();
+ // re is now the self-similarity of only the added sound; find its period.
+ const lim=Math.min(taper.length-2,Math.ceil(rate/range[0])),lo=Math.max(2,Math.floor(rate/range[1])),z=re[0]/taper[0],v=t=>re[t]/taper[t]/z;
+ let t=1;while(t<lim&&v(t)>0)t++;
+ const pk=[];let best=0;
+ for(;t<lim;t++){const y=v(t);if(t>=lo&&y>.4&&y>=v(t-1)&&y>v(t+1)){pk.push([t,y]);if(y>best)best=y}}
+ if(best<.6)return null;
+ // Prefer a reading close to one of this instrument's strings over its octave.
+ const fits=k=>{const x=midi(rate/k[0]);return strings.some(q=>Math.abs(q.m-x)<3.5)};
+ const k=(strings&&pk.find(k=>k[1]>=best*.72&&fits(k)))||pk.find(k=>k[1]>=best*.9),a=v(k[0]-1),c=v(k[0]+1),d=a-2*k[1]+c;
+ return{f:rate/(k[0]+(d<0?(a-c)/(2*d):0)),q:k[1]};
+}
+/* Exact pitch of the string being followed while others ring: time each of its overtones separately. */
+function partials(rate){
+ const f0=hz(cur),H=Math.round(256*rate/24000),N=big.length-H,out=[];let power=0;
+ for(let h=1;h<=6;h++){
+  const f=f0*h;if(f>rate*.2)break;
+  const ph=[],w=2*Math.PI*f/rate*2,cw=Math.cos(w),sw=Math.sin(w),hw=2*Math.PI/N*2,ch=Math.cos(hw),sh=Math.sin(hw);let mag=0;
+  for(const o of [0,H]){
+   let a=1,b=0,x=1,y=0,R=0,I=0;
+   for(let i=0;i<N;i+=2){const v=(big[o+i]+big[o+i+1])*(1-x);R+=v*a;I-=v*b;const t=a*cw-b*sw;b=b*cw+a*sw;a=t;const u=x*ch-y*sh;y=y*ch+x*sh;x=u}
+   ph.push(Math.atan2(I,R));mag=Math.hypot(R,I)/N;
+  }
+  let d=ph[1]-ph[0]-2*Math.PI*f*H/rate;d-=2*Math.PI*Math.round(d/(2*Math.PI));
+  const c=1200*Math.log2(Math.max(.5,1+d*rate/(2*Math.PI*H)/f));
+  power+=mag*mag;if(Math.abs(c)<60)out.push([c,mag*Math.sqrt(h)]);
+ }
+ if(!out.length)return null;
+ out.sort((a,b)=>a[0]-b[0]);const all=out.reduce((q,o)=>q+o[1],0);let acc=0,mid=0;for(const o of out){acc+=o[1];if(acc>=all/2){mid=o[0];break}}
+ let W=0,C=0;for(const [c,w] of out)if(Math.abs(c-mid)<12){W+=w;C+=w*c}
+ return{x:cur+C/W/100,agree:W/all,power};
+}
+
+function reset(){peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
 
 /* Decide what the note is right now.
    A new note has to be clear. Once we are following it, we keep following it as it fades. */
 function track(d,now){
  const x=d&&d.f?midi(d.f):null,clear=x!==null&&d.q>.88&&d.level>.0007;
- if(clear&&!live){cur=x;pend=null;live=true;okSince=0;if(trace.length)trace.push({gap:1,t:now});return hear(now)}
- if(clear&&Math.abs(x-cur)>=.8){
-  // A different note: confirm it briefly. Octave jumps up wait longer, since fading strings can fake them.
-  if(!pend||Math.abs(pend.x-x)>.5)pend={x,t:now};
-  const oct=Math.abs(x-cur-12)<.4;
-  if(now-pend.t>=(oct?110:30)){cur=x;pend=null;okSince=0;lastText=0;trace.push({gap:1,t:now});return hear(now)}
+ const fresh=d&&d.fresh&&d.level>.0007?midi(d.fresh.f):null;
+ const take=v=>{cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;if(trace.length)trace.push({gap:1,t:now});return hear(now)};
+ if(!live){if(clear)return take(x);if(fresh===null)pend=null}
+ const held=live&&d&&((d.near&&d.near.q>.6)||(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.002));
+ // Something new was played: follow it. Otherwise only move when the current note has gone.
+ let to=null,wait=30;
+ if(fresh!==null&&(!live||Math.abs(fresh-cur)>=.8))to=fresh;
+ else if(live&&fresh===null&&clear&&Math.abs(x-cur)>=.8&&now-switched>300){const up=(Math.abs(x-cur-12)<.4||Math.abs(x-cur-19)<.4||Math.abs(x-cur-24)<.4);if(!held||up){to=x;wait=up?110:30}}
+ if(to!==null){
+  if(!pend||Math.abs(pend.x-to)>.5)pend={x:to,t:now};
+  if(now-pend.t>=wait){switched=now;return take(to)}
  }else pend=null;
- if(live&&d?.near&&d.near.q>.5){
-  // Steady when still, immediate when a clear pitch moves, extra steady when it is faint.
-  const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.max(0,Math.min(1,(d.near.q-.45)/.45))**2;
-  cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));
-  return hear(now);
+ if(live&&d){
+  if(d.mixed)peak=Math.max(peak*.9995,d.mixed.power);
+  if(d.near&&d.near.q>.9){
+   // One clean note. Steady when still, immediate when the pitch moves.
+   const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
+   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now);
+  }
+  if(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.0005){
+   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now);
+  }
+  if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now)}
  }
  // Gone quiet: leave the last reading on screen, greyed, until the next note.
  if(live&&now-lastHeard>400){live=false;okSince=0;pend=null;cls('')}
@@ -358,8 +441,8 @@ function loop(now){
  requestAnimationFrame(loop);
  if(running){
   if(!tone&&now>muteUntil&&now-lastRun>=gap){
-   const t0=performance.now();lastRun=now;
-   an.getFloatTimeDomainData(buf);track(detect(ctx.sampleRate),now);
+   const t0=performance.now();lastRun=clock=now;
+   an.getFloatTimeDomainData(big);track(detect(ctx.sampleRate),now);
    gap=Math.min(60,(performance.now()-t0)*2);   // every screen refresh, easing off only on slow phones
   }
   draw(now);
@@ -377,7 +460,7 @@ $('inst').onchange=e=>{inst=e.target.value;store.set('inst',inst);pick(store.get
 $('tuning').onchange=e=>{store.set('tuning:'+inst,e.target.value);pick(e.target.value)};
 function setA4(d){a4=Math.max(430,Math.min(450,a4+d));store.set('a4',a4);$('a4').textContent='A='+a4;done.clear();reset();choose(tuning);labels();if(d&&tone)playTone()}
 $('down').onclick=()=>setA4(-1);$('up').onclick=()=>setA4(1);
-$('start').onclick=start;$('tone').onclick=()=>tone?stopTone():playTone();
+$('start').onclick=()=>start();$('micOff').onclick=()=>{store.set('mic','0');stop();reset();idle();$('start').focus()};$('auto').onclick=()=>{locked=null;stopTone();reset();build();idle()};$('tone').onclick=()=>tone?stopTone():playTone();
 pick(store.get('tuning:'+inst,store.get('tuning')));setA4(0);requestAnimationFrame(loop);
 
 /* ---------- Chords ---------- */
@@ -551,11 +634,20 @@ function tab(c){
 }
 $('tabT').onclick=()=>tab(false);$('tabC').onclick=()=>tab(true);tab(store.get('tab')==='c');
 
+/* Once the microphone has been allowed, start listening as soon as the tuner opens.
+   Turning it off in the app stops that until it is turned on again. */
+(async()=>{
+ const mic=store.get('mic');if(mic==='0')return;
+ let state='unknown';try{state=(await navigator.permissions.query({name:'microphone'})).state}catch{}
+ if(state==='denied'||(state!=='granted'&&mic!=='1')||running||starting)return;
+ if(document.hidden)resumeLater=true;else if($('tuner').hidden)micBack=true;else start(true);
+})();
+
 /* Offline copy */
 if('serviceWorker'in navigator&&isSecureContext){
  const had=navigator.serviceWorker.controller;
  navigator.serviceWorker.oncontrollerchange=()=>{if(had)$('footText').textContent='Update ready. Close and reopen to use it.'};
- navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Saved on this device. Works offline.';navigator.storage?.persist?.().catch(()=>{})})
+ navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Works offline.';navigator.storage?.persist?.().catch(()=>{})})
  .catch(()=>{$('footText').textContent='Could not save for offline use. Reload while connected.'});
 }else $('footText').textContent='Open with https:// to use the microphone and save offline.';
 </script>
