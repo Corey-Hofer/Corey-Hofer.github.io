@@ -404,7 +404,11 @@ function between(S,x,h){           // could note x be string-times-h? Sound foun
  for(let j=1;j<=Math.min(4*h,18);j++){
   const c=f*j/hzBin,w=Math.max(1.6,c*.006);if(c+w>=S.length-1)break;
   let v=0;for(let i=Math.max(1,Math.round(c-w));i<=Math.round(c+w);i++)v=Math.max(v,S[i]);
-  if(j%h)found.push(v);else own=Math.max(own,v);
+  if(j%h){
+   // Only count a real tone: it has to stand well clear of the background right beside it.
+   let bg=0,n=0;for(let o=Math.ceil(w)+2;o<=Math.ceil(w)+6;o++)for(const i of [Math.round(c-o),Math.round(c+o)])if(i>0&&i<S.length){bg+=S[i];n++}
+   found.push(v>9*bg/Math.max(1,n)?v:0);
+  }else own=Math.max(own,v);
  }
  found.sort((a,b)=>b-a);gap=found[1]??0;       // two of them, so one stray sound can't fool it
  return own>0?gap/own:1;
@@ -442,14 +446,14 @@ function partials(rate){
  return{x:cur+C/W/100,agree:W/all,power};
 }
 
-function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
+function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null;turning=-1e9}
 
 /* Decide what the note is right now.
    A new note has to be clear. Once we are following it, we keep following it as it fades. */
 function track(d,now){
  const heard=d&&d.f&&d.q>.88&&d.level>.0007;
  const take=v=>{
-  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;
+  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;turning=-1e9;
   const p=partials(ctx.sampleRate);if(p&&p.agree>.5&&Math.abs(p.x-cur)<.45)cur=p.x;   // start from the exact pitch
   if(trace.length)trace.push({gap:1,t:now});return hear(now)};
  let fresh=null,x=null;
@@ -482,25 +486,52 @@ function track(d,now){
   if(d.near&&d.near.q>.9){
    // One clean note. Steady when still, immediate when the pitch moves.
    const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
-   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now);
+   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now,1);
   }
   if(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.0005){
-   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now);
+   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now,d.mixed.agree>.75&&d.mixed.power>peak*.004?.7:d.mixed.power>peak*.001?.4:0);
   }
-  if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now)}
+  if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now,d.near.q>.72?.6:d.near.q>.6?.4:0)}
  }
  // Gone quiet: leave the last reading on screen, greyed, until the next note.
  if(live&&now-lastHeard>400){live=false;okSince=0;pend=null;cls('')}
 }
-function hear(now){
+/* The needle. The pitch readings underneath are quick but twitchy, so the needle follows them the way
+   a heavy pointer would: short spikes are ignored, small wobbles are averaged, and a steady
+   move (someone turning a peg) is followed quickly. trust 0 means the sound is too faint: hold still. */
+let raw=[],needle=null,needleT=0,number=null,turning=-1e9;
+const middle=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2};
+function moveNeedle(now,trust){
+ if(trust>0){raw.push({t:now,x:cur,sure:trust===1,ok:trust>.5});while(raw.length&&now-raw[0].t>420)raw.shift()}
+ const dt=Math.min(100,now-needleT);needleT=now;
+ if(needle===null){
+  if(raw.length<4||now-raw[0].t<70)return;       // let the pluck settle for a moment
+  needle=middle(raw.map(r=>r.x));return;
+ }
+ if(!(trust>0)||raw.length<4)return;
+ const last=raw.filter(r=>now-r.t<=190),off=last.map(r=>(r.x-needle)*100);
+ const ok=last.length>5&&last.filter(r=>r.ok).length>last.length*.6;
+ if(ok&&now-last[0].t>130&&(off.every(o=>o>2.5)||off.every(o=>o<-2.5)))turning=now;
+ const moving=ok&&now-turning<220;            // stay in step until the turning has clearly stopped
+ const aim=middle((moving?raw.filter(r=>now-r.t<=80):raw).map(r=>r.x)),gapC=Math.abs(aim-needle)*100;
+ // A big slide has to be heard clearly; a fading string can seem to drift.
+ if(gapC>20&&last.filter(r=>r.sure).length<last.length*.8)return;
+ // Small but lasting differences are real: close them at a middling pace.
+ const long=raw.length>12&&now-raw[0].t>330,side=(aim-needle)>0?1:-1,lasting=long&&gapC>.8&&raw.filter(r=>(r.x-needle)*side*100>.4).length>raw.length*.9;
+ const slow=moving?65:lasting?240:gapC>12?420:700;
+ needle+=(aim-needle)*(1-Math.exp(-dt/slow));
+}
+function hear(now,trust=1){
  const t=strings,x=cur;let i=null,target=Math.round(x);
  if(t){i=locked??t.reduce((b,m,k)=>Math.abs(m.m-x)<Math.abs(t[b].m-x)?k:b,0);target=t[i].m}
  else if(shown!==null&&Math.abs(shown-x)<.56)target=shown;
- const c=(x-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);
- lastHeard=now;wasOk=ok;if(shown!==target){show(target);lastText=0}
- mark(i);cls(ok?'ok':'off');
+ lastHeard=now;if(shown!==target){show(target);lastText=0;number=null}
+ mark(i);moveNeedle(now,trust);
+ if(needle===null){cls('');say('Listening');$('nums').textContent='';return}
+ const c=(needle-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);wasOk=ok;
+ cls(ok?'ok':'off');
  say(ok?'In tune':c<0?(Math.abs(c)>150?'Much too low, tighten':'Too low, tighten'):(c>150?'Much too high, loosen':'Too high, loosen'));
- if(now-lastText>90){lastText=now;const r=Math.round(c);$('nums').textContent=(r>0?'+':r<0?'−':'')+Math.abs(r)+' cents, '+hz(x).toFixed(1)+' Hz'}
+ if(now-lastText>130&&(number===null||Math.abs(c-number)>.7)){lastText=now;number=c;const r=Math.round(c);$('nums').textContent=(r>0?'+':r<0?'−':'')+Math.abs(r)+' cents, '+hz(needle).toFixed(1)+' Hz'}
  trace.push({t:now,c,ok});
  if(!ok)okSince=0;else if(!okSince)okSince=now;
  else if(i!==null&&now-okSince>500&&!done.has(i)){done.add(i);labels();navigator.vibrate?.(40)}
@@ -510,6 +541,8 @@ const cv=$('trace'),g=cv.getContext('2d');let W=0,H=0;
 new ResizeObserver(()=>{const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}).observe(cv);
 const css=getComputedStyle(document.documentElement),C=k=>css.getPropertyValue(k).trim();
 const col={line:C('--line'),muted:C('--muted'),ok:C('--ok'),off:C('--off'),panel:C('--panel')};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),shades=[col.off,col.ok].map(c=>Array.from({length:33},(_,i)=>{const f=.1+.9*i/32,a=rgb(c),b=rgb(C('--bg'));return'rgb('+a.map((v,k)=>Math.round(v*f+b[k]*(1-f))).join()+')'}));
+const fade=(ok,f)=>shades[+ok][Math.max(0,Math.min(32,Math.round(f*32)))];
 const SPAN=5000;            // ms of history on screen
 function draw(now){
  g.clearRect(0,0,W,H);const mid=W/2,k=(W/2-14)/50,top=26;
@@ -518,9 +551,12 @@ function draw(now){
  for(const c of[-50,-25,0,25,50]){const x=mid+c*k;g.fillText(c===-50?'low':c===50?'high':c===0?'0':Math.abs(c),x,13);g.beginPath();g.moveTo(x,top);g.lineTo(x,H);g.stroke()}
  while(trace.length>1&&now-trace[0].t>SPAN)trace.shift();
  const X=p=>mid+Math.max(-50,Math.min(50,p.c))*k,Y=p=>top+9+(now-p.t)/SPAN*(H-top-9);
- g.lineWidth=4;g.lineCap='round';
- for(let i=1;i<trace.length;i++){const a=trace[i-1],b=trace[i];if(a.gap||b.gap||b.t-a.t>450)continue;
-  g.globalAlpha=Math.max(.08,1-(now-b.t)/SPAN);g.strokeStyle=b.ok?col.ok:col.off;g.beginPath();g.moveTo(X(a),Y(a));g.lineTo(X(b),Y(b));g.stroke()}
+ g.lineWidth=4;g.lineCap=g.lineJoin='round';
+ const join=i=>{const a=trace[i-1],b=trace[i];return a&&b&&!a.gap&&!b.gap&&b.t-a.t<=450};
+ for(let i=1;i<trace.length;i++){if(!join(i))continue;
+  // Curve through the midpoints, in solid faded colors, so it reads as one line.
+  const a=trace[i-1],b=trace[i],x0=join(i-1)?(X(trace[i-2])+X(a))/2:X(a),y0=join(i-1)?(Y(trace[i-2])+Y(a))/2:Y(a),end=i===trace.length-1||!join(i+1);
+  g.strokeStyle=fade(b.ok,1-(now-b.t)/SPAN);g.beginPath();g.moveTo(x0,y0);g.quadraticCurveTo(X(a),Y(a),(X(a)+X(b))/2,(Y(a)+Y(b))/2);if(end)g.lineTo(X(b),Y(b));g.stroke()}
  g.globalAlpha=1;
  const l=trace[trace.length-1];
  if(l&&!l.gap){g.beginPath();g.arc(X(l),top+9,live?9:7,0,7);
