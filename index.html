@@ -157,7 +157,14 @@ function choose(t){
   strings=[...a.slice(0,4).map((m,i)=>({m:m+12,c:i+1,row:1,n:(6-i)+' thin'})),...strings.map(x=>x.dbl?x:{...x,row:2,n:x.n+' thick'})];
  }
  const ms=strings?.map(x=>x.m);
- range=ms?[hz(Math.min(...ms)-5),hz(Math.max(...ms)+12)]:[27,2200];
+ hiss=ms?hz(Math.max(...ms)+12):2200;
+ setRange();
+}
+// Only listen where this instrument's strings (or the one string chosen) can be, so overtones are never taken for notes.
+let hiss=2200;
+function setRange(){
+ const ms=locked!==null?[strings[locked].m]:strings?.map(x=>x.m);
+ range=ms?[hz(Math.min(...ms)-(locked!==null?9:5)),hz(Math.max(...ms)+4.5)]:[27,2200];
  if(an)setWindow();
 }
 // Low notes need a longer listen; higher instruments use a shorter one so they react faster.
@@ -197,13 +204,13 @@ function search(b,rate,fmin,fmax){
 }
 function at(b,t){let r=0,m=0;for(let i=0,k=b.length-t;i<k;i++){const x=b[i],y=b[i+t];r+=x*y;m+=x*x+y*y}return m>0?2*r/m:0}
 function detect(rate){
- mixed=null;if(live)mixed=partials(rate);
+ pluck(rate);mixed=null;if(live)mixed=partials(rate);
  let n=buf.length,mean=0,e=0;
  for(let i=0;i<n;i++)mean+=buf[i];mean/=n;
  for(let i=0;i<n;i++){buf[i]-=mean;e+=buf[i]*buf[i]}
  const level=Math.sqrt(e/n);if(level<.00008)return null;
  // Average out hiss above the notes this instrument can play.
- const w=Math.max(1,Math.floor(rate/(range[1]*3)));let sum=0;
+ const w=Math.max(1,Math.floor(rate/(hiss*3)));let sum=0;
  for(let i=0;i<w;i++)sum+=buf[i];
  n-=w;for(let i=0;i<n;i++){const old=buf[i];buf[i]=sum/w;sum+=buf[i+w]-old}
  const b=buf.subarray(0,n),sm=small.subarray(0,Math.floor(n/thin));
@@ -222,7 +229,7 @@ function refine(b,rate,p){
 }
 
 /* Audio */
-let ctx,stream,an,buf,cur=null,pend=null,peak=0,switched=0,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
+let ctx,stream,an,buf,cur=null,pend=null,peak=0,switched=0,solo=true,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
 // auto = started by the app rather than by a tap.
 async function start(auto){
  if(starting)return;starting=true;$('start').disabled=true;
@@ -298,6 +305,7 @@ function idle(){
 }
 function mark(i){[...$('strings').children].forEach((b,k)=>b.classList.toggle('on',k===i))}
 function build(){
+ setRange();
  const t=strings,box=$('strings'),two=!!t?.some(x=>x.row);box.replaceChildren();box.hidden=!t;$('tone').hidden=$('auto').hidden=!t;$('auto').setAttribute('aria-pressed',locked===null);
  box.classList.toggle('two',two);if(t)box.style.gridTemplateColumns='repeat('+Math.max(...t.map(x=>x.c))+',minmax(0,1fr))';
  t?.forEach((x,i)=>{
@@ -330,11 +338,13 @@ function fft(){
 function newNote(sm,rate,now){
  const n=re.length,h=n>>1;re.fill(0);im.fill(0);for(let i=0;i<sm.length;i++)re[i]=sm[i]*hannT[i];fft();
  const P=new Float32Array(h);let sum=0;for(let i=0;i<h;i++){P[i]=re[i]*re[i]+im[i]*im[i];sum+=P[i]}
+ spec=P;added=null;hzBin=rate/n;
  past.push({t:now,P,sum});while(past.length&&now-past[0].t>500)past.shift();
  const wait=sm.length/rate*1000+25;let ref=null;for(const q of past)if(now-q.t>=wait)ref=q;
  if(!ref)return null;
  let add=0;for(let i=0;i<h;i++){const d=Math.max(0,P[i]-ref.P[i]);re[i]=d;add+=d;im[i]=0}
  if(add<ref.sum*.22)return null;
+ added=re.slice(0,h);
  re[h]=0;im[h]=0;for(let i=1;i<h;i++){re[n-i]=re[i];im[n-i]=0}
  fft();
  // re is now the self-similarity of only the added sound; find its period.
@@ -347,6 +357,41 @@ function newNote(sm,rate,now){
  const fits=k=>{const x=midi(rate/k[0]);return strings.some(q=>Math.abs(q.m-x)<3.5)};
  const k=(strings&&pk.find(k=>k[1]>=best*.72&&fits(k)))||pk.find(k=>k[1]>=best*.9),a=v(k[0]-1),c=v(k[0]+1),d=a-2*k[1]+c;
  return{f:rate/(k[0]+(d<0?(a-c)/(2*d):0)),q:k[1]};
+}
+// A plucked string starts suddenly. Overtones that merely swell while a string rings do not.
+let lastPluck=-1e9;
+function pluck(rate){
+ const k=Math.round(rate*.005),n=big.length,e=[];
+ for(let b=0;b<20;b++){const z=n-b*k,a=z-k;if(a<2)break;let q=0;for(let i=a;i<z;i++){const v=big[i]-2*big[i-1]+big[i-2];q+=v*v}e.push(q)}
+ const now=Math.max(...e.slice(0,4)),old=Math.max(...e.slice(5));
+ if(now>old*1.7)lastPluck=clock;
+}
+// How much of the added sound sits on the overtones of the note already being followed.
+function onComb(S,x){let on=0,all=1e-12;const f=hz(x)/hzBin;for(let i=2;i<S.length;i++){const j=Math.round(i/f);all+=S[i];if(j&&Math.abs(i-j*f)<Math.max(3.2,j*f*.006))on+=S[i]}return on/all}
+/* Phone microphones barely hear deep notes, so a low string can look like one of its own overtones.
+   A real low string also has overtones in between; a real high string doesn't. */
+let spec=null,added=null,hzBin=1;
+function between(S,x,h){           // could note x be string-times-h? Sound found between, as a share of the rest.
+ const f=hz(x);let gap=0,own=0;const found=[];
+ for(let j=1;j<=Math.min(4*h,18);j++){
+  const c=f*j/hzBin,w=Math.max(1.6,c*.006);if(c+w>=S.length-1)break;
+  let v=0;for(let i=Math.max(1,Math.round(c-w));i<=Math.round(c+w);i++)v=Math.max(v,S[i]);
+  if(j%h)found.push(v);else own=Math.max(own,v);
+ }
+ found.sort((a,b)=>b-a);gap=found[1]??0;       // two of them, so one stray sound can't fool it
+ return own>0?gap/own:1;
+}
+function settleOctave(S,x,share){
+ if(!S)return x;
+ const ms=locked!==null?[strings[locked].m]:strings?.map(q=>q.m);
+ for(let again=0;again<3;again++){
+  let y=null;const need=!ms||ms.some(m=>Math.abs(m-x)<1.2)?share:share/6;   // far from any string: more likely an overtone
+  for(let h=2;h<=(ms?8:4)&&y===null;h++){const v=x-12*Math.log2(h);if(hz(v)<range[0])break;if((!ms||ms.some(m=>Math.abs(m-v)<1.2))&&between(S,v,h)>need)y=v}
+  if(y===null)break;x=y;
+ }
+ // Listening for one string only: ignore a higher string whose sound merely lines up with it.
+ if(locked!==null&&[2,3,4,5,6].some(h=>between(S,x,h)<.002))return null;
+ return x;
 }
 /* Exact pitch of the string being followed while others ring: time each of its overtones separately. */
 function partials(rate){
@@ -369,23 +414,40 @@ function partials(rate){
  return{x:cur+C/W/100,agree:W/all,power};
 }
 
-function reset(){peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
+function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[]}
 
 /* Decide what the note is right now.
    A new note has to be clear. Once we are following it, we keep following it as it fades. */
 function track(d,now){
- const x=d&&d.f?midi(d.f):null,clear=x!==null&&d.q>.88&&d.level>.0007;
- const fresh=d&&d.fresh&&d.level>.0007?midi(d.fresh.f):null;
- const take=v=>{cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;if(trace.length)trace.push({gap:1,t:now});return hear(now)};
- if(!live){if(clear)return take(x);if(fresh===null)pend=null}
+ const heard=d&&d.f&&d.q>.88&&d.level>.0007;
+ const take=v=>{
+  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;
+  const p=partials(ctx.sampleRate);if(p&&p.agree>.5&&Math.abs(p.x-cur)<.45)cur=p.x;   // start from the exact pitch
+  if(trace.length)trace.push({gap:1,t:now});return hear(now)};
+ let fresh=null,x=null;
+ if(d&&d.fresh&&d.level>.0007){
+  const plucked=now-lastPluck<350;
+  if(plucked||!live||(!strings&&onComb(added,cur)<.7))fresh=settleOctave(added,midi(d.fresh.f),.03);
+  // The same string plucked again can show up as its own overtone.
+  if(fresh!==null&&live&&strings){const h=[2,3,4,5,6].find(h=>Math.abs(fresh-12*Math.log2(h)-cur)<.6);
+   if(!h&&onComb(added,cur)>.93)fresh=cur;
+   if(h&&(!strings.some(q=>Math.abs(q.m-fresh)<1.2)||between(added,fresh-12*Math.log2(h),h)>.004))fresh=cur}
+ }
+ if(heard)x=settleOctave(spec,midi(d.f),.012);
+ if(!live&&x!==null){solo=true;return take(x)}
  const held=live&&d&&((d.near&&d.near.q>.6)||(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.002));
  // Something new was played: follow it. Otherwise only move when the current note has gone.
  let to=null,wait=30;
- if(fresh!==null&&(!live||Math.abs(fresh-cur)>=.8))to=fresh;
- else if(live&&fresh===null&&clear&&Math.abs(x-cur)>=.8&&now-switched>300){const up=(Math.abs(x-cur-12)<.4||Math.abs(x-cur-19)<.4||Math.abs(x-cur-24)<.4);if(!held||up){to=x;wait=up?110:30}}
+ if(fresh!==null&&(!live||Math.abs(fresh-cur)>=.8)&&!(locked!==null&&held))to=fresh;
+ else if(live&&fresh===null&&x!==null&&Math.abs(x-cur)>=.8&&now-switched>300){
+  const up=[12,19,24,28,31].some(k=>Math.abs(x-cur-k)<.5),down=[12,19,24,28,31].some(k=>Math.abs(cur-x-k)<.5);
+  if(up&&strings)to=null;                       // a string can't jump an octave by itself
+  else if(down&&solo){to=x;wait=50}              // it was the lower string all along
+  else if(!held||up){to=x;wait=up?150:60}
+ }
  if(to!==null){
   if(!pend||Math.abs(pend.x-to)>.5)pend={x:to,t:now};
-  if(now-pend.t>=wait){switched=now;return take(to)}
+  if(now-pend.t>=wait){solo=!live;switched=now;return take(to)}
  }else pend=null;
  if(live&&d){
   if(d.mixed)peak=Math.max(peak*.9995,d.mixed.power);
