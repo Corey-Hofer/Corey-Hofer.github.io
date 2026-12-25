@@ -392,7 +392,9 @@ function pluck(rate){
  const k=Math.round(rate*.005),n=big.length,e=[];
  for(let b=0;b<20;b++){const z=n-b*k,a=z-k;if(a<2)break;let q=0;for(let i=a;i<z;i++){const v=big[i]-2*big[i-1]+big[i-2];q+=v*v}e.push(q)}
  const now=Math.max(...e.slice(0,4)),old=Math.max(...e.slice(5));
- if(now>old*1.7)lastPluck=clock;
+ // Low strings barely show up in that sharp part of the sound, so look at plain loudness too.
+ const m=[];for(let b=0;b<20;b++){const z=n-b*k,a=z-k;if(a<0)break;let q=0;for(let i=a;i<z;i++)q+=big[i]*big[i];m.push(q)}
+ if(now>old*1.7||Math.max(...m.slice(0,4))>Math.max(...m.slice(6))*2.2)lastPluck=clock;
 }
 // How much of the added sound sits on the overtones of the note already being followed.
 function onComb(S,x){let on=0,all=1e-12;const f=hz(x)/hzBin;for(let i=2;i<S.length;i++){const j=Math.round(i/f);all+=S[i];if(j&&Math.abs(i-j*f)<Math.max(3.2,j*f*.006))on+=S[i]}return on/all}
@@ -446,14 +448,34 @@ function partials(rate){
  return{x:cur+C/W/100,agree:W/all,power};
 }
 
-function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null;turning=-1e9}
+function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null;turning=-1e9;pace=run=0;pace=0}
+
+/* Telling the instrument from the room. The room's own loudness is learned while nothing is being played.
+   A new note has to be clearly louder than that, hold a steady pitch (talking slides about), and, except for
+   bowed instruments, start suddenly the way a plucked string does. */
+let room=.0006,trial=[],began=0,doubt=0,frameT=0;
+const BOWED=['Violin','Viola','Cello','Double bass','Any note'];
+const loud=(d,times)=>d.level>Math.max(.0011,room*times);
+let neat=0;
+function passes(x,d,now){
+ // A string's overtones line up; the ring of a knock or a dropped spoon doesn't.
+ neat=onComb(d.fresh&&added?added:spec,x);if(neat<.78){trial=[];return false}
+ if(!loud(d,BOWED.includes(inst)?2:1.35)||(!BOWED.includes(inst)&&now-lastPluck>450)){trial=[];return false}
+ // In the first instant a string can flicker between itself and its overtone: count those as one note, the one that fits a string.
+ if(trial.length&&strings){const last=trial[trial.length-1].x,d=x-last,fit=v=>strings.some(q=>Math.abs(q.m-v)<1.2),k=[12,19,24].find(k=>Math.abs(Math.abs(d)-k)<.4);
+  if(k){if(fit(last)&&!fit(x))x-=Math.sign(d)*k;else if(fit(x)&&!fit(last))trial.forEach(q=>q.x+=Math.sign(d)*k)}}
+ if(trial.length&&(now-trial[trial.length-1].t>70||Math.abs(x-trial[trial.length-1].x)>.3))trial=[];
+ trial.push({t:now,x});while(now-trial[0].t>130)trial.shift();
+ const v=trial.map(q=>q.x);
+ return trial.length>3&&now-trial[0].t>85&&Math.max(...v)-Math.min(...v)<(BOWED.includes(inst)?.45:.22);
+}
 
 /* Decide what the note is right now.
    A new note has to be clear. Once we are following it, we keep following it as it fades. */
 function track(d,now){
  const heard=d&&d.f&&d.q>.88&&d.level>.0007;
  const take=v=>{
-  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;turning=-1e9;
+  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;turning=-1e9;pace=run=0;
   const p=partials(ctx.sampleRate);if(p&&p.agree>.5&&Math.abs(p.x-cur)<.45)cur=p.x;   // start from the exact pitch
   if(trace.length)trace.push({gap:1,t:now});return hear(now)};
  let fresh=null,x=null;
@@ -466,21 +488,49 @@ function track(d,now){
    if(h&&(!strings.some(q=>Math.abs(q.m-fresh)<1.2)||between(added,fresh-12*Math.log2(h),h)>.004))fresh=cur}
  }
  if(heard)x=settleOctave(spec,midi(d.f),.012);
- if(!live&&x!==null){solo=true;return take(x)}
+ // A reading that fits no string, but whose octave does, was counted at half speed.
+ if(x!==null&&strings&&locked===null&&!strings.some(q=>Math.abs(q.m-x)<1.2)&&strings.some(q=>Math.abs(q.m-x-12)<1.2)&&between(spec,x,2)<.01)x+=12;
+ if(!live){
+  if(d){const k=d.level>room?.006:.06;if(!trial.length)room=Math.min(.008,room+(d.level-room)*k)}
+  const v=fresh??x;if(v===null||!passes(v,d,now))return;
+  const pitch=trial[trial.length-1].x;
+  solo=x!==null;trial=[];if(!solo)switched=now;began=frameT=now;doubt=neat>.93?-130:0;return take(pitch);
+ }
  const held=live&&d&&((d.near&&d.near.q>.6)||(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.002));
  // Something new was played: follow it. Otherwise only move when the current note has gone.
  let to=null,wait=30;
  if(fresh!==null&&(!live||Math.abs(fresh-cur)>=.8)&&!(locked!==null&&held))to=fresh;
  else if(live&&fresh===null&&x!==null&&Math.abs(x-cur)>=.8&&now-switched>300){
   const up=[12,19,24,28,31].some(k=>Math.abs(x-cur-k)<.5),down=[12,19,24,28,31].some(k=>Math.abs(cur-x-k)<.5);
-  if(up&&strings)to=null;                       // a string can't jump an octave by itself
+  const near=v=>strings?.some(q=>Math.abs(q.m-v)<1.2);
+  if(up&&strings&&solo&&!near(cur)&&near(x)&&between(spec,cur,Math.round(2**((x-cur)/12)))<.01){to=x;wait=120}   // started an octave too low
+  else if(up&&strings)to=null;                       // a string can't jump an octave by itself
+  else if(down&&strings&&(!near(x)||between(spec,x,Math.round(2**((cur-x)/12)))<.008))to=null;   // no real sign of a lower string
   else if(down&&solo){to=x;wait=50}              // it was the lower string all along
   else if(!held||up){to=x;wait=up?150:60}
  }
+ // The room can't take over from a string: a different note needs a pluck and some weight behind it.
+ if(to!==null&&!BOWED.includes(inst)&&Math.abs(Math.round((to-cur)*10)%120)>5&&(now-lastPluck>450||!loud(d,1.8)))to=null;
+ if(to!==null&&to===fresh)wait=50;
+ if(to!==null&&strings&&!strings.some(q=>Math.abs(q.m-to)<1.2))wait=Math.max(wait,170);   // fits no string: be slower to believe it
  if(to!==null){
-  if(!pend||Math.abs(pend.x-to)>.5)pend={x:to,t:now};
+  if(!pend||Math.abs(pend.x-to)>.3)pend={x:to,t:now};
   if(now-pend.t>=wait){solo=!live;switched=now;return take(to)}
  }else pend=null;
+ if(live){
+  // Keep asking whether this still sounds like a string: one steady tone that rings on. Voices and knocks don't last.
+  const dt=Math.max(0,Math.min(60,now-frameT));frameT=now;
+  const tone=d&&((d.near&&d.near.q>.82)||(d.mixed&&d.mixed.agree>.68&&d.mixed.power>peak*.0015));
+  const read=!d?cur:d.near&&d.near.q>.82?midi(d.near.f):d.mixed?d.mixed.x:cur,slip=Math.abs(read-cur)*100;
+  let dash=0;if(raw.length>6){const a=raw[Math.max(0,raw.length-9)],b=raw[raw.length-1];dash=b.t>a.t?Math.abs(b.x-a.x)*1e5/(b.t-a.t):0}
+  doubt=tone&&slip<22&&dash<380?Math.max(Math.min(0,doubt),doubt-dt*1.5):doubt+dt*(tone?1.6:1);
+  const early=now-began<700;
+  if(doubt>(early?110:380)){
+   live=false;okSince=0;pend=null;doubt=0;trial=[];
+   if(early){trace=trace.filter(q=>q.t<began);raw=[];needle=null;shown=null;idle()}else cls('');
+   return;
+  }
+ }
  if(live&&d){
   if(d.mixed)peak=Math.max(peak*.9995,d.mixed.power);
   if(d.near&&d.near.q>.9){
@@ -499,7 +549,7 @@ function track(d,now){
 /* The needle. The pitch readings underneath are quick but twitchy, so the needle follows them the way
    a heavy pointer would: short spikes are ignored, small wobbles are averaged, and a steady
    move (someone turning a peg) is followed quickly. trust 0 means the sound is too faint: hold still. */
-let raw=[],needle=null,needleT=0,number=null,turning=-1e9;
+let raw=[],needle=null,needleT=0,number=null,turning=-1e9,pace=0,run=0;
 const middle=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2};
 function moveNeedle(now,trust){
  if(trust>0){raw.push({t:now,x:cur,sure:trust===1,ok:trust>.5});while(raw.length&&now-raw[0].t>420)raw.shift()}
@@ -509,16 +559,23 @@ function moveNeedle(now,trust){
   needle=middle(raw.map(r=>r.x));return;
  }
  if(!(trust>0)||raw.length<4)return;
- const last=raw.filter(r=>now-r.t<=190),off=last.map(r=>(r.x-needle)*100);
- const ok=last.length>5&&last.filter(r=>r.ok).length>last.length*.6;
- if(ok&&now-last[0].t>130&&(off.every(o=>o>2.5)||off.every(o=>o<-2.5)))turning=now;
- const moving=ok&&now-turning<220;            // stay in step until the turning has clearly stopped
- const aim=middle((moving?raw.filter(r=>now-r.t<=80):raw).map(r=>r.x)),gapC=Math.abs(aim-needle)*100;
+ const last=raw.filter(r=>now-r.t<=210),n=last.length;
+ // Is the pitch on a steady move? Fit a straight line through the last fifth of a second.
+ let mt=0,mx=0,tt=0,tx=0,miss=0;for(const r of last){mt+=(r.t-now)/n;mx+=r.x/n}
+ for(const r of last){const a=r.t-now-mt;tt+=a*a;tx+=a*(r.x-mx)}
+ const speed=tt?tx/tt:0;for(const r of last)miss+=(r.x-mx-speed*(r.t-now-mt))**2/n;
+ const travel=Math.abs(speed)*210*100;           // cents covered in that time
+ const steady=n>6&&now-last[0].t>140&&last.filter(r=>r.ok).length>n*.6&&travel>(last.filter(r=>r.sure).length>n*.7?2.6:4.5)&&Math.sqrt(miss)*100<travel*.15;
+ run=steady?run+dt:Math.max(0,run-dt);if(run>75){turning=now;run=Math.min(run,150)}
+ const moving=n>6&&now-turning<130;               // brief doubts don't break the glide
+ pace+=((moving?1:0)-pace)*(1-Math.exp(-dt/70));  // ease between the two behaviours
+ const ahead=mx-speed*mt,still=middle(raw.map(r=>r.x));
+ const aim=still+(ahead-still)*pace,gapC=Math.abs(aim-needle)*100;
  // A big slide has to be heard clearly; a fading string can seem to drift.
- if(gapC>20&&last.filter(r=>r.sure).length<last.length*.8)return;
+ if(gapC>20&&last.filter(r=>r.sure).length<n*.8)return;
  // Small but lasting differences are real: close them at a middling pace.
- const long=raw.length>12&&now-raw[0].t>330,side=(aim-needle)>0?1:-1,lasting=long&&gapC>.8&&raw.filter(r=>(r.x-needle)*side*100>.4).length>raw.length*.9;
- const slow=moving?65:lasting?240:gapC>12?420:700;
+ const side=aim>needle?1:-1,lasting=raw.length>12&&now-raw[0].t>330&&gapC>.8&&raw.filter(r=>(r.x-needle)*side*100>.4).length>raw.length*.9;
+ const calm=lasting?240:gapC>12?420:700,slow=1/((1-pace)/calm+pace/65);
  needle+=(aim-needle)*(1-Math.exp(-dt/slow));
 }
 function hear(now,trust=1){
