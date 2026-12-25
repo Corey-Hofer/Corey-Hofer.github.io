@@ -2,7 +2,7 @@
  "id": "/",
  "name": "Jubal: Tuner & Chords",
  "short_name": "Jubal",
- "description": "A tuner and chord library for guitar, bass, ukulele, violin and more. Works offline.",
+ "description": "A tuner, chord library and capo finder for guitar, bass, ukulele, violin and more. Works offline.",
  "lang": "en",
  "start_url": "./",
  "scope": "./",

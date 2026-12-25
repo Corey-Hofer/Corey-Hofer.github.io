@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jubal: Tuner &amp; Chords</title>
-<meta name="description" content="A tuner and chord library for guitar, bass, ukulele, violin and more. Works offline.">
+<meta name="description" content="A tuner, chord library and capo finder for guitar, bass, ukulele, violin and more. Works offline.">
 <meta name="theme-color" content="#14211f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Jubal">
@@ -60,7 +60,7 @@ nav{position:fixed;inset:auto 0 0;height:calc(54px + env(safe-area-inset-bottom)
 nav button{flex:1;max-width:260px;border:0;border-radius:0;background:none;color:var(--muted);box-shadow:inset 0 3px 0 transparent}
 nav button[aria-selected=true]{color:var(--text);font-weight:650;box-shadow:inset 0 3px 0 var(--text)}
 nav button:focus-visible{outline-offset:-4px}
-#chords{height:auto;min-height:calc(100dvh - 54px - env(safe-area-inset-bottom));margin-bottom:calc(54px + env(safe-area-inset-bottom));gap:10px}
+#chords,#capo{height:auto;min-height:100dvh;padding-bottom:calc(64px + env(safe-area-inset-bottom));gap:10px}
 #chord{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center}
 #cname{font-size:36px;font-weight:700;line-height:1.1;margin:0}
 #cinfo{color:var(--muted);font-size:15px}
@@ -73,7 +73,24 @@ nav button:focus-visible{outline-offset:-4px}
 .six button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
 #prev,#next{width:52px;font-size:24px;padding:0;line-height:1}
 #strum{flex:1}
-@media(max-width:360px){.six button{font-size:13px}#roots button.acc{font-size:12px}}
+#capo h2{font-size:15px;font-weight:600;color:var(--muted);margin:4px 0 -4px}
+#mode{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#mode button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
+#song button{font-size:18px;font-weight:650}
+#play button{min-height:54px;font-size:18px;font-weight:650;line-height:1.15}
+#play small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+#play button[aria-pressed=true] small{color:var(--bg)}
+#where{text-align:center;margin-top:4px}
+#where strong{display:block;font-size:32px;line-height:1.15;color:var(--ok)}
+#where span{color:var(--muted);font-size:15px}
+#neck{display:block;width:100%;height:auto;max-height:130px}
+#neck text{font:13px system-ui,sans-serif;fill:var(--muted);text-anchor:middle}
+#swap{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:6px;align-items:center;text-align:center;font-size:15px}
+#swap>span{font-size:13px;color:var(--muted);text-align:left}
+#swap button{padding:0;min-height:44px;font-weight:650}
+#swap b{font-weight:400;color:var(--muted)}
+#tip{font-size:13px;color:var(--muted);text-align:center;margin:0}
+@media(max-width:360px){#swap{font-size:13px;gap:4px}.six button{font-size:13px}#roots button.acc{font-size:12px}}
 @media(max-height:620px){main{gap:8px;padding-top:8px}#tuner{min-height:0}#stage{min-height:70px}#start{height:52px}.s{min-height:56px}.two .s{min-height:46px}}
 </style>
 </head>
@@ -113,7 +130,18 @@ nav button:focus-visible{outline-offset:-4px}
  <div id="roots" class="six" role="group" aria-label="Root note"></div>
  <div id="quals" class="six" role="group" aria-label="Chord type"></div>
 </main>
-<nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button></nav>
+<main id="capo" role="tabpanel" aria-labelledby="tabK" hidden>
+ <div id="mode" role="group" aria-label="Major or minor"><button>Major key</button><button>Minor key</button></div>
+ <h2 id="songL">The song is in</h2>
+ <div id="song" class="six" role="group" aria-labelledby="songL"></div>
+ <h2 id="playL">I want to play it with shapes from</h2>
+ <div id="play" class="six" role="group" aria-labelledby="playL"></div>
+ <div id="where" aria-live="polite"><strong></strong><span></span></div>
+ <svg id="neck" viewBox="0 0 360 112" role="img"></svg>
+ <div id="swap"></div>
+ <p id="tip">Tap a chord to see how to play it.</p>
+</main>
+<nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -683,18 +711,67 @@ const step=d=>{const n=cset.list.length;if(n>1){ci=(ci+d+n)%n;drawShape()}};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('strum').onclick=strum;
 {let x0=null,y0;$('dia').onpointerdown=e=>{x0=e.clientX;y0=e.clientY};$('dia').onpointerup=e=>{const dx=e.clientX-x0;if(x0!==null&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(e.clientY-y0))step(dx<0?1:-1);x0=null}}
 
-/* Tabs. The microphone is switched off while you look at chords and comes back with the tuner. */
+/* Tabs. The microphone is switched off on the other tabs and comes back with the tuner. */
 let micBack=false,synced=null;
-function tab(c){
- const was=!$('chords').hidden;$('tuner').hidden=c;$('chords').hidden=!c;$('tabT').setAttribute('aria-selected',!c);$('tabC').setAttribute('aria-selected',c);store.set('tab',c?'c':'t');
- if(c){
-  stopTone();if(running){micBack=true;stop();reset();idle()}
+function tab(to){
+ const was=!$('chords').hidden;
+ for(const [k,view,btn] of [['t','tuner','tabT'],['c','chords','tabC'],['k','capo','tabK']]){$(view).hidden=k!==to;$(btn).setAttribute('aria-selected',k===to)}
+ store.set('tab',to);
+ if(to!=='t'){stopTone();if(running){micBack=true;stop();reset();idle()}}
+ if(to!=='c'){ringing.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,.02));ringing=[]}
+ if(to==='c'){
   // Follow the tuner's instrument when it has changed and has chord shapes.
   const key=inst+'|'+tuning;if(synced!==key&&FRETTED.includes(inst)){synced=key;setC(inst,tuning)}else if(!was&&!cset)setC(cinst,store.get('tuning:'+cinst));
- }else{ringing.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,.02));ringing=[];if(micBack){micBack=false;start()}}
+ }
+ if(to==='k')showCapo();
+ if(to==='t'&&micBack){micBack=false;start()}
  scrollTo(0,0);
 }
-$('tabT').onclick=()=>tab(false);$('tabC').onclick=()=>tab(true);tab(store.get('tab')==='c');
+
+/* ---------- Capo ----------
+   A capo raises every shape by one half step per fret, so the fret is the distance up from the shapes' key to the song's key. */
+let minor=store.get('kminor')==='1',songKey=+store.get('ksong',10),playKey=+store.get('kplay',7);
+if(!(songKey>=0&&songKey<12))songKey=10;if(!(playKey>=0&&playKey<12))playKey=7;
+const EASY=[[0,9,7,4,2],[9,4,2]];                    // keys full of open chords: C A G E D, and Am Em Dm
+// The six everyday chords of a key: [half steps, letters, minor?]
+const STEPS=[[[0,0,0],[2,1,1],[4,2,1],[5,3,0],[7,4,0],[9,5,1]],[[0,0,1],[3,2,0],[5,3,1],[7,4,1],[8,5,0],[10,6,0]]];
+const keyQ=()=>Q[minor?1:0],keyName=r=>rootName(r,keyQ())+keyQ().suf,fretFor=k=>(songKey-k+12)%12;
+function showCapo(){
+ const f=fretFor(playKey);
+ [...$('mode').children].forEach((b,i)=>b.setAttribute('aria-pressed',!!i===minor));
+ [...$('song').children].forEach((b,i)=>{b.textContent=keyName(i);b.setAttribute('aria-pressed',i===songKey)});
+ [...$('play').children].forEach((b,i)=>{const n=fretFor(i),e=document.createElement('small');e.textContent=n?'fret '+n:'no capo';b.replaceChildren(keyName(i),e);b.setAttribute('aria-pressed',i===playKey)});
+ $('where').firstChild.textContent=f?'Capo on fret '+f:'No capo needed';
+ // If that is high up the neck, point to the nearest easy key.
+ const easy=EASY[+minor].map(k=>[fretFor(k),k]).sort((a,b)=>a[0]-b[0])[0];
+ $('where').lastChild.textContent=(f?'Play '+keyName(playKey)+' shapes, and it sounds in '+keyName(songKey)+'.':'You\'re already playing in '+keyName(songKey)+'.')+
+  (f>7?' That\'s high up the neck. Easier: '+keyName(easy[1])+' shapes, '+(easy[0]?'capo '+easy[0]:'no capo')+'.':'');
+ drawNeck(f);
+ const sw=$('swap');sw.replaceChildren();
+ const label=t=>{const e=document.createElement('span');e.textContent=t;sw.append(e)};
+ const chord=(key,[semi,step,m])=>spell(rootName(key,keyQ()),[semi,step])+(m?'m':'');
+ label('Play');
+ for(const st of STEPS[+minor]){const b=document.createElement('button');b.textContent=chord(playKey,st);b.setAttribute('aria-label','Show '+b.textContent+' shape');
+  b.onclick=()=>{croot=(playKey+st[0])%12;cq=Q[st[2]];tab('c');showChord()};sw.append(b)}
+ if(f){label('Hear');for(const st of STEPS[+minor]){const e=document.createElement('b');e.textContent=chord(songKey,st);sw.append(e)}}
+ store.set('kminor',minor?'1':'0');store.set('ksong',songKey);store.set('kplay',playKey);
+}
+function drawNeck(f){
+ // Frets get closer together up the neck, as on a real guitar. Low string at the bottom, as you see it when you look down.
+ const x0=14,L=330/(1-2**-1),X=n=>x0+L*(1-2**(-n/12)),y0=10,gap=14,y1=y0+5*gap,mid=(y0+y1)/2;let h='';
+ for(const n of [3,5,7,9])h+=`<circle cx="${(X(n)+X(n-1))/2}" cy="${mid}" r="4.5" fill="var(--line)"/>`;
+ for(const y of [mid-gap,mid+gap])h+=`<circle cx="${(X(12)+X(11))/2}" cy="${y}" r="4.5" fill="var(--line)"/>`;
+ for(let n=0;n<=12;n++)h+=`<line x1="${X(n)}" x2="${X(n)}" y1="${y0}" y2="${y1}" stroke="${n?'var(--line)':'var(--text)'}" stroke-width="${n?2:5}"/>`;
+ for(let i=0;i<6;i++)h+=`<line x1="${x0}" x2="${X(12)}" y1="${y0+i*gap}" y2="${y0+i*gap}" stroke="var(--muted)" stroke-width="${(.8+i*.35).toFixed(2)}"/>`;
+ for(let n=1;n<=12;n++)h+=`<text x="${(X(n)+X(n-1))/2}" y="${y1+22}"${n===f?' style="fill:var(--ok);font-weight:700;font-size:16px"':''}>${n}</text>`;
+ if(f){const w=Math.min(10,(X(f)-X(f-1))*.5);h+=`<rect x="${X(f)-w-2.5}" y="${y0-7}" width="${w}" height="${y1-y0+14}" rx="${w/2}" fill="var(--ok)"/>`}
+ $('neck').innerHTML=h;$('neck').setAttribute('aria-label',f?'Guitar neck with the capo just behind fret '+f:'Guitar neck with no capo');
+}
+for(let i=0;i<12;i++)for(const [id,set] of [['song',()=>songKey=i],['play',()=>playKey=i]]){const b=document.createElement('button');b.onclick=()=>{set();showCapo()};$(id).append(b)}
+[...$('mode').children].forEach((b,i)=>b.onclick=()=>{minor=!!i;showCapo()});
+
+$('tabT').onclick=()=>tab('t');$('tabC').onclick=()=>tab('c');$('tabK').onclick=()=>tab('k');
+tab({c:'c',k:'k'}[store.get('tab')]??'t');
 
 /* Once the microphone has been allowed, start listening as soon as the tuner opens.
    Turning it off in the app stops that until it is turned on again. */
