@@ -148,6 +148,7 @@ nav button:focus-visible{outline-offset:-4px}
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
+const VERSION='9';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -203,7 +204,7 @@ function setRange(){
 let thin=2;
 function setWindow(){
  const x=ctx.sampleRate>50000?2:1;
- an.fftSize=(range[0]<45?8192:range[0]<120?4096:2048)*x;const n=an.fftSize;an.fftSize=Math.min(32768,n*2);big=new Float32Array(an.fftSize);buf=big.subarray(big.length-n);small=new Float32Array(n/(2*x));thin=2*x;past=[];makeFFT(small.length*2);
+ an.fftSize=(range[0]<45?8192:range[0]<120?4096:2048)*x;const n=an.fftSize;big=new Float32Array(Math.min(32768,n*2));an.fftSize=32768;buf=big.subarray(big.length-n);small=new Float32Array(n/(2*x));thin=2*x;past=[];makeFFT(small.length*2);
 }
 let small,big,past=[];
 let locked=null, done=new Set();
@@ -457,21 +458,21 @@ function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince
 /* Telling the instrument from the room. The room's own loudness is learned while nothing is being played.
    A new note has to be clearly louder than that, hold a steady pitch (talking slides about), and, except for
    bowed instruments, start suddenly the way a plucked string does. */
-let room=.0006,trial=[],began=0,doubt=0,frameT=0;
+let room=.0006,trial=[],began=0,doubt=0,frameT=0,proven=false;   // proven: it rang long enough to certainly be a string
 const BOWED=['Violin','Viola','Cello','Double bass','Any note'];
 const loud=(d,times)=>d.level>Math.max(.0011,room*times);
 let neat=0;
 function passes(x,d,now){
  // A string's overtones line up; the ring of a knock or a dropped spoon doesn't.
  neat=onComb(d.fresh&&added?added:spec,x);if(neat<.78){trial=[];return false}
- if(!loud(d,BOWED.includes(inst)?2:1.35)||(!BOWED.includes(inst)&&now-lastPluck>450)){trial=[];return false}
+ if(!loud(d,BOWED.includes(inst)?2:1.35)||(!BOWED.includes(inst)&&now-lastPluck>450&&!(proven&&cur!==null&&now-lastHeard<1300&&Math.abs(x-cur)<.2))){trial=[];return false}
  // In the first instant a string can flicker between itself and its overtone: count those as one note, the one that fits a string.
  if(trial.length&&strings){const last=trial[trial.length-1].x,d=x-last,fit=v=>strings.some(q=>Math.abs(q.m-v)<1.2),k=[12,19,24].find(k=>Math.abs(Math.abs(d)-k)<.4);
   if(k){if(fit(last)&&!fit(x))x-=Math.sign(d)*k;else if(fit(x)&&!fit(last))trial.forEach(q=>q.x+=Math.sign(d)*k)}}
- if(trial.length&&(now-trial[trial.length-1].t>70||Math.abs(x-trial[trial.length-1].x)>.3))trial=[];
+ if(trial.length&&(now-trial[trial.length-1].t>90||Math.abs(x-trial[trial.length-1].x)>.3))trial=[];
  trial.push({t:now,x});while(now-trial[0].t>130)trial.shift();
  const v=trial.map(q=>q.x);
- return trial.length>3&&now-trial[0].t>85&&Math.max(...v)-Math.min(...v)<(BOWED.includes(inst)?.45:.22);
+ return trial.length>3&&now-trial[0].t>95&&Math.max(...v)-Math.min(...v)<(BOWED.includes(inst)?.45:.22);
 }
 
 /* Decide what the note is right now.
@@ -484,8 +485,12 @@ function track(d,now){
   if(trace.length)trace.push({gap:1,t:now});return hear(now)};
  let fresh=null,x=null;
  if(d&&d.fresh&&d.level>.0007){
-  const plucked=now-lastPluck<350;
+  let plucked=now-lastPluck<350;
+  // Under loud ringing strings a new pluck may not stand out as sudden, but clear new sound right at a string's pitch is one.
+  if(!plucked&&live&&strings&&d.fresh.q>.85&&loud(d,1.8)&&onComb(added,cur)<.6&&strings.some(q=>Math.abs(q.m-midi(d.fresh.f))<.6)){plucked=true;lastPluck=now}
   if(plucked||!live||(!strings&&onComb(added,cur)<.7))fresh=settleOctave(added,midi(d.fresh.f),.03);
+  // Fits no string, but sits right on the overtone of one: it's that string.
+  if(fresh!==null&&live&&strings&&!strings.some(q=>Math.abs(q.m-fresh)<1.2)){const k=[12,19,24].find(k=>strings.some(q=>Math.abs(q.m-fresh+k)<.6));if(k)fresh-=k}
   // The same string plucked again can show up as its own overtone.
   if(fresh!==null&&live&&strings){const h=[2,3,4,5,6].find(h=>Math.abs(fresh-12*Math.log2(h)-cur)<.6);
    if(!h&&onComb(added,cur)>.93)fresh=cur;
@@ -498,7 +503,8 @@ function track(d,now){
   if(d){const k=d.level>room?.006:.06;if(!trial.length)room=Math.min(.008,room+(d.level-room)*k)}
   const v=fresh??x;if(v===null||!passes(v,d,now))return;
   const pitch=trial[trial.length-1].x;
-  solo=x!==null;trial=[];if(!solo)switched=now;began=frameT=now;doubt=neat>.93?-130:0;return take(pitch);
+  solo=x!==null;trial=[];if(!solo)switched=now;began=frameT=now;const known=proven;proven=false;doubt=neat>.93?-130:0;if(known&&cur!==null&&needle!==null&&now-lastHeard<2500&&Math.abs(pitch-cur)<.35){cur=pitch;live=true;pend=null;raw=[];return hear(now)}
+  return take(pitch);
  }
  const held=live&&d&&((d.near&&d.near.q>.6)||(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.002));
  // Something new was played: follow it. Otherwise only move when the current note has gone.
@@ -510,7 +516,8 @@ function track(d,now){
   if(up&&strings&&solo&&!near(cur)&&near(x)&&between(spec,cur,Math.round(2**((x-cur)/12)))<.01){to=x;wait=120}   // started an octave too low
   else if(up&&strings)to=null;                       // a string can't jump an octave by itself
   else if(down&&strings&&(!near(x)||between(spec,x,Math.round(2**((cur-x)/12)))<.008))to=null;   // no real sign of a lower string
-  else if(down&&solo){to=x;wait=50}              // it was the lower string all along
+  else if(down&&solo&&now-began<600){to=x;wait=50}
+  else if(down&&strings)to=null;              // it was the lower string all along
   else if(!held||up){to=x;wait=up?150:60}
  }
  // The room can't take over from a string: a different note needs a pluck and some weight behind it.
@@ -518,7 +525,7 @@ function track(d,now){
  if(to!==null&&to===fresh)wait=50;
  if(to!==null&&strings&&!strings.some(q=>Math.abs(q.m-to)<1.2))wait=Math.max(wait,170);   // fits no string: be slower to believe it
  if(to!==null){
-  if(!pend||Math.abs(pend.x-to)>.3)pend={x:to,t:now};
+  if(!pend||Math.abs(pend.x-to)>.6)pend={x:to,t:now};
   if(now-pend.t>=wait){solo=!live;switched=now;return take(to)}
  }else pend=null;
  if(live){
@@ -528,22 +535,23 @@ function track(d,now){
   const read=!d?cur:d.near&&d.near.q>.82?midi(d.near.f):d.mixed?d.mixed.x:cur,slip=Math.abs(read-cur)*100;
   let dash=0;if(raw.length>6){const a=raw[Math.max(0,raw.length-9)],b=raw[raw.length-1];dash=b.t>a.t?Math.abs(b.x-a.x)*1e5/(b.t-a.t):0}
   doubt=tone&&slip<22&&dash<380?Math.max(Math.min(0,doubt),doubt-dt*1.5):doubt+dt*(tone?1.6:1);
-  const early=now-began<700;
-  if(doubt>(early?110:380)){
+  const early=now-began<700;if(!early)proven=true;
+  if(doubt>(early?90:380)){
    live=false;okSince=0;pend=null;doubt=0;trial=[];
-   if(early){trace=trace.filter(q=>q.t<began);raw=[];needle=null;shown=null;idle()}else cls('');
+   if(early&&needle===null)raw=[];cls('');
    return;
   }
  }
  if(live&&d){
-  if(d.mixed)peak=Math.max(peak*.9995,d.mixed.power);
+  if(d.mixed)peak=Math.max(peak*.9993,d.mixed.power);
+  const faint=d.mixed&&d.mixed.power<peak*.005&&needle!==null;
   if(d.near&&d.near.q>.9){
    // One clean note. Steady when still, immediate when the pitch moves.
    const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
-   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now,1);
+   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now,faint?0:1);
   }
   if(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.0005){
-   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now,d.mixed.agree>.75&&d.mixed.power>peak*.004?.7:d.mixed.power>peak*.001?.4:0);
+   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now,faint?0:d.mixed.agree>.75&&d.mixed.power>peak*.004?.7:d.mixed.power>peak*.001?.4:0);
   }
   if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now,d.near.q>.72?.6:d.near.q>.6?.4:0)}
  }
@@ -556,13 +564,15 @@ function track(d,now){
 let raw=[],needle=null,needleT=0,number=null,turning=-1e9,pace=0,run=0;
 const middle=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2};
 function moveNeedle(now,trust){
+ // Struck again: a string is sharp for the first instant, so wait that out. Too faint to judge: hold still.
+ if(needle!==null&&now-lastPluck<230&&now-lastPluck>=0)trust=0;
  if(trust>0){raw.push({t:now,x:cur,sure:trust===1,ok:trust>.5});while(raw.length&&now-raw[0].t>420)raw.shift()}
  const dt=Math.min(100,now-needleT);needleT=now;
  if(needle===null){
-  if(raw.length<4||now-raw[0].t<70)return;       // let the pluck settle for a moment
+  if(raw.length<3||now-raw[0].t<75)return;       // let the pluck settle for a moment
   needle=middle(raw.map(r=>r.x));return;
  }
- if(!(trust>0)||raw.length<4)return;
+ if(!(trust>0)||raw.length<3)return;
  const last=raw.filter(r=>now-r.t<=210),n=last.length;
  // Is the pitch on a steady move? Fit a straight line through the last fifth of a second.
  let mt=0,mx=0,tt=0,tx=0,miss=0;for(const r of last){mt+=(r.t-now)/n;mx+=r.x/n}
@@ -579,16 +589,16 @@ function moveNeedle(now,trust){
  if(gapC>20&&last.filter(r=>r.sure).length<n*.8)return;
  // Small but lasting differences are real: close them at a middling pace.
  const side=aim>needle?1:-1,lasting=raw.length>12&&now-raw[0].t>330&&gapC>.8&&raw.filter(r=>(r.x-needle)*side*100>.4).length>raw.length*.9;
- const calm=lasting?240:gapC>12?420:700,slow=1/((1-pace)/calm+pace/65);
+ const calm=lasting?330:gapC>12?450:1000,slow=1/((1-pace)/calm+pace/65);
  needle+=(aim-needle)*(1-Math.exp(-dt/slow));
 }
 function hear(now,trust=1){
  const t=strings,x=cur;let i=null,target=Math.round(x);
  if(t){i=locked??t.reduce((b,m,k)=>Math.abs(m.m-x)<Math.abs(t[b].m-x)?k:b,0);target=t[i].m}
  else if(shown!==null&&Math.abs(shown-x)<.56)target=shown;
- lastHeard=now;if(shown!==target){show(target);lastText=0;number=null}
- mark(i);moveNeedle(now,trust);
- if(needle===null){cls('');say('Listening');$('nums').textContent='';return}
+ lastHeard=now;moveNeedle(now,trust);if(needle===null)return;       // keep what's on screen until this is ready
+ if(shown!==target){show(target);lastText=0;number=null}
+ mark(i);
  const c=(needle-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);wasOk=ok;
  cls(ok?'ok':'off');
  say(ok?'In tune':c<0?(Math.abs(c)>150?'Much too low, tighten':'Too low, tighten'):(c>150?'Much too high, loosen':'Too high, loosen'));
@@ -623,15 +633,27 @@ function draw(now){
  if(l&&!l.gap){g.beginPath();g.arc(X(l),top+9,live?9:7,0,7);
   if(live){g.fillStyle=l.ok?col.ok:col.off;g.fill()}else{g.fillStyle=C('--bg');g.fill();g.lineWidth=2;g.strokeStyle=col.muted;g.stroke()}}
 }
-let lastRun=0,gap=0;
+/* Listening is timed by the sound itself, in even steps, not by how often the screen redraws. A slow phone
+   catches up on the steps it missed, so it gives the same steady reading as a fast one. */
+let heardTo=0,shift=0,hop=20,cost=0,lastRun=0;
+const hist=new Float32Array(32768);
+function listen(now){
+ const at=ctx.currentTime===undefined?now:ctx.currentTime*1000,R=ctx.sampleRate;
+ if(!heardTo||at<heardTo||at-heardTo>400){heardTo=at-hop;shift=now-at}
+ if(at-heardTo<hop)return;
+ an.getFloatTimeDomainData(hist);
+ while(at-heardTo>=hop){
+  heardTo+=hop;const end=hist.length-Math.round((at-heardTo)*R/1000);if(end<big.length)continue;
+  big.set(hist.subarray(end-big.length,end));clock=heardTo+shift;
+  const t0=performance.now();track(detect(R),clock);cost+=(performance.now()-t0-cost)*.05;
+ }
+ hop=cost>13?32:cost<8?20:hop;
+}
+
 function loop(now){
  requestAnimationFrame(loop);
  if(running){
-  if(!tone&&now>muteUntil&&now-lastRun>=gap){
-   const t0=performance.now();lastRun=clock=now;
-   an.getFloatTimeDomainData(big);track(detect(ctx.sampleRate),now);
-   gap=Math.min(60,(performance.now()-t0)*2);   // every screen refresh, easing off only on slow phones
-  }
+  if(!tone&&now>muteUntil)listen(now);else heardTo=0;
   draw(now);
  }
 }
@@ -882,8 +904,13 @@ tab({c:'c',k:'k'}[store.get('tab')]??'t');
 /* Offline copy */
 if('serviceWorker'in navigator&&isSecureContext){
  const had=navigator.serviceWorker.controller;
- navigator.serviceWorker.oncontrollerchange=()=>{if(had)$('footText').textContent='Update ready. Close and reopen to use it.'};
- navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Works offline.';navigator.storage?.persist?.().catch(()=>{})})
+ let fresh=false;const swap=()=>{if(fresh){fresh=false;location.reload()}};
+ // Install an update by itself: at once if nothing is being tuned yet, otherwise next time the app is left.
+ navigator.serviceWorker.oncontrollerchange=()=>{if(!had)return;fresh=true;if(performance.now()<15000&&!done.size&&!live)swap();else $('footText').textContent='Update ready.'};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)swap()});
+ // An app left open in the background checks again when it comes back.
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.serviceWorker.getRegistration().then(q=>q?.update()).catch(()=>{})});
+ navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Version '+VERSION+'.';navigator.storage?.persist?.().catch(()=>{})})
  .catch(()=>{$('footText').textContent='Could not save for offline use. Reload while connected.'});
 }else $('footText').textContent='Open with https:// to use the microphone and save offline.';
 </script>
