@@ -148,7 +148,7 @@ nav button:focus-visible{outline-offset:-4px}
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='9';   // shown at the bottom of the tuner; change it with each update
+const VERSION='10';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -453,7 +453,7 @@ function partials(rate){
  return{x:cur+C/W/100,agree:W/all,power};
 }
 
-function reset(){solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null;turning=-1e9;pace=run=0;pace=0}
+function reset(){onString=null;solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null}
 
 /* Telling the instrument from the room. The room's own loudness is learned while nothing is being played.
    A new note has to be clearly louder than that, hold a steady pitch (talking slides about), and, except for
@@ -480,7 +480,7 @@ function passes(x,d,now){
 function track(d,now){
  const heard=d&&d.f&&d.q>.88&&d.level>.0007;
  const take=v=>{
-  cur=v;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;turning=-1e9;pace=run=0;
+  cur=v;onString=null;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;
   const p=partials(ctx.sampleRate);if(p&&p.agree>.5&&Math.abs(p.x-cur)<.45)cur=p.x;   // start from the exact pitch
   if(trace.length)trace.push({gap:1,t:now});return hear(now)};
  let fresh=null,x=null;
@@ -534,7 +534,7 @@ function track(d,now){
   const tone=d&&((d.near&&d.near.q>.82)||(d.mixed&&d.mixed.agree>.68&&d.mixed.power>peak*.0015));
   const read=!d?cur:d.near&&d.near.q>.82?midi(d.near.f):d.mixed?d.mixed.x:cur,slip=Math.abs(read-cur)*100;
   let dash=0;if(raw.length>6){const a=raw[Math.max(0,raw.length-9)],b=raw[raw.length-1];dash=b.t>a.t?Math.abs(b.x-a.x)*1e5/(b.t-a.t):0}
-  doubt=tone&&slip<22&&dash<380?Math.max(Math.min(0,doubt),doubt-dt*1.5):doubt+dt*(tone?1.6:1);
+  doubt=tone&&slip<13&&dash<240?Math.max(Math.min(0,doubt),doubt-dt*1.5):doubt+dt*(tone?1.6:1);
   const early=now-began<700;if(!early)proven=true;
   if(doubt>(early?90:380)){
    live=false;okSince=0;pend=null;doubt=0;trial=[];
@@ -544,57 +544,51 @@ function track(d,now){
  }
  if(live&&d){
   if(d.mixed)peak=Math.max(peak*.9993,d.mixed.power);
-  const faint=d.mixed&&d.mixed.power<peak*.005&&needle!==null;
+  const faint=d.mixed&&d.mixed.power<peak*.0012&&needle!==null;
   if(d.near&&d.near.q>.9){
    // One clean note. Steady when still, immediate when the pitch moves.
    const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
-   cur+=(y-cur)*Math.min(1,.012+.13*k*k+(d.near.q>.93?move*6:0));return hear(now,faint?0:1);
+   cur+=(y-cur)*Math.min(1,.03+QN*k*k+(d.near.q>.93?move*6:0));return hear(now,faint?0:1);
   }
   if(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.0005){
-   const m=d.mixed.x-cur;cur+=m*Math.min(1,.12+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now,faint?0:d.mixed.agree>.75&&d.mixed.power>peak*.004?.7:d.mixed.power>peak*.001?.4:0);
+   const m=d.mixed.x-cur;cur+=m*Math.min(1,QM+(now-switched<250?.3:0)+Math.abs(m)*2);return hear(now,faint?0:d.mixed.agree>.75&&d.mixed.power>peak*.004?.7:d.mixed.power>peak*.001?.4:0);
   }
   if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now,d.near.q>.72?.6:d.near.q>.6?.4:0)}
  }
  // Gone quiet: leave the last reading on screen, greyed, until the next note.
  if(live&&now-lastHeard>400){live=false;okSince=0;pend=null;cls('')}
 }
-/* The needle. The pitch readings underneath are quick but twitchy, so the needle follows them the way
-   a heavy pointer would: short spikes are ignored, small wobbles are averaged, and a steady
-   move (someone turning a peg) is followed quickly. trust 0 means the sound is too faint: hold still. */
-let raw=[],needle=null,needleT=0,number=null,turning=-1e9,pace=0,run=0;
+/* The needle. It always heads for the pitch being heard, and how fast depends on how far off it is: a hair's
+   breadth is wobble and gets averaged away, while a real move of the peg is followed closely. It never waits
+   and then leaps. Two things are left out: the first instant of a pluck, when any string is sharp, and stray
+   readings (the middle one of the last few is used). */
+let onString=null,raw=[],needle=null,easy=0,needleT=0,number=null;
 const middle=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2};
+const HUSH=150;
 function moveNeedle(now,trust){
- // Struck again: a string is sharp for the first instant, so wait that out. Too faint to judge: hold still.
- if(needle!==null&&now-lastPluck<230&&now-lastPluck>=0)trust=0;
- if(trust>0){raw.push({t:now,x:cur,sure:trust===1,ok:trust>.5});while(raw.length&&now-raw[0].t>420)raw.shift()}
- const dt=Math.min(100,now-needleT);needleT=now;
+ const struck=now-lastPluck;
+ if(trust>0&&!(needle!==null&&struck>=0&&struck<HUSH)){raw.push({t:now,x:cur});while(raw.length&&now-raw[0].t>95)raw.shift()}
+ const dt=Math.max(0,Math.min(100,now-needleT));needleT=now;
  if(needle===null){
   if(raw.length<3||now-raw[0].t<75)return;       // let the pluck settle for a moment
-  needle=middle(raw.map(r=>r.x));return;
+  needle=easy=middle(raw.map(r=>r.x));return;
  }
- if(!(trust>0)||raw.length<3)return;
- const last=raw.filter(r=>now-r.t<=210),n=last.length;
- // Is the pitch on a steady move? Fit a straight line through the last fifth of a second.
- let mt=0,mx=0,tt=0,tx=0,miss=0;for(const r of last){mt+=(r.t-now)/n;mx+=r.x/n}
- for(const r of last){const a=r.t-now-mt;tt+=a*a;tx+=a*(r.x-mx)}
- const speed=tt?tx/tt:0;for(const r of last)miss+=(r.x-mx-speed*(r.t-now-mt))**2/n;
- const travel=Math.abs(speed)*210*100;           // cents covered in that time
- const steady=n>6&&now-last[0].t>140&&last.filter(r=>r.ok).length>n*.6&&travel>(last.filter(r=>r.sure).length>n*.7?2.6:4.5)&&Math.sqrt(miss)*100<travel*.15;
- run=steady?run+dt:Math.max(0,run-dt);if(run>75){turning=now;run=Math.min(run,150)}
- const moving=n>6&&now-turning<130;               // brief doubts don't break the glide
- pace+=((moving?1:0)-pace)*(1-Math.exp(-dt/70));  // ease between the two behaviours
- const ahead=mx-speed*mt,still=middle(raw.map(r=>r.x));
- const aim=still+(ahead-still)*pace,gapC=Math.abs(aim-needle)*100;
- // A big slide has to be heard clearly; a fading string can seem to drift.
- if(gapC>20&&last.filter(r=>r.sure).length<n*.8)return;
- // Small but lasting differences are real: close them at a middling pace.
- const side=aim>needle?1:-1,lasting=raw.length>12&&now-raw[0].t>330&&gapC>.8&&raw.filter(r=>(r.x-needle)*side*100>.4).length>raw.length*.9;
- const calm=lasting?330:gapC>12?450:1000,slow=1/((1-pace)/calm+pace/65);
- needle+=(aim-needle)*(1-Math.exp(-dt/slow));
+ const last=raw.filter(r=>now-r.t<=95);
+ if(last.length>2){
+  const aim=middle(last.map(r=>r.x)),off=Math.abs(aim-easy)*100;
+  const slow=SLOW*Math.pow(FAST/SLOW,Math.min(1,Math.max(0,(off-NEAR)/(FAR-NEAR))));
+  easy+=(aim-easy)*(1-Math.exp(-dt/slow));
+ }
+ needle+=(easy-needle)*(1-Math.exp(-dt/50));      // round off the corners
 }
+const QN=.3,QM=.25;     // the needle does the smoothing, so follow quickly here
+const SLOW=600,FAST=70,NEAR=1,FAR=4.5;
 function hear(now,trust=1){
  const t=strings,x=cur;let i=null,target=Math.round(x);
- if(t){i=locked??t.reduce((b,m,k)=>Math.abs(m.m-x)<Math.abs(t[b].m-x)?k:b,0);target=t[i].m}
+ if(t){i=locked??t.reduce((b,m,k)=>Math.abs(m.m-x)<Math.abs(t[b].m-x)?k:b,0);
+  // Far out of tune, between two strings: stay with the one being tuned instead of flipping back and forth.
+  if(locked===null){if(onString!==null&&t[onString]&&Math.abs(t[onString].m-x)<Math.abs(t[i].m-x)+1.4)i=onString;onString=i}
+  target=t[i].m}
  else if(shown!==null&&Math.abs(shown-x)<.56)target=shown;
  lastHeard=now;moveNeedle(now,trust);if(needle===null)return;       // keep what's on screen until this is ready
  if(shown!==target){show(target);lastText=0;number=null}
