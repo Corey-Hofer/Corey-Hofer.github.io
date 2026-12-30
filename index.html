@@ -191,7 +191,7 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='14';   // shown at the bottom of the tuner; change it with each update
+const VERSION='15';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -499,10 +499,14 @@ function partials(rate){
  if(!out.length)return null;
  out.sort((a,b)=>a[0]-b[0]);const all=out.reduce((q,o)=>q+o[1],0);let acc=0,mid=0;for(const o of out){acc+=o[1];if(acc>=all/2){mid=o[0];break}}
  let W=0,C=0;for(const [c,w] of out)if(Math.abs(c-mid)<12){W+=w;C+=w*c}
- return{x:cur+C/W/100,agree:W/all,power};
+ // For the exact pitch, let the overtones vote, with loud ones counting only a little more: often one rings sharper than the rest.
+ const v=out.map(([c,w])=>[c,Math.sqrt(w)]),tot=v.reduce((q,o)=>q+o[1],0);let u=0,m=0,X=0,Y=0;
+ for(const o of v){u+=o[1];if(u>=tot/2){m=o[0];break}}
+ for(const [c,w] of v)if(Math.abs(c-m)<5){X+=w;Y+=w*c}
+ return{x:cur+C/W/100,vote:cur+Y/X/100,sure:X/tot,agree:W/all,power};
 }
 
-function reset(){onString=null;solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;raw=[];needle=null;trace=[]}
+function reset(){past2=[];stopped=null;onString=null;solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;raw=[];needle=null;trace=[]}
 
 /* Telling the instrument from the room. The room's own loudness is learned while nothing is being played.
    A new note has to be clearly louder than that, hold a steady pitch (talking slides about), and, except for
@@ -596,7 +600,8 @@ function track(d,now){
   const faint=d.mixed&&d.mixed.power<peak*.0012&&needle!==null;
   if(d.near&&d.near.q>.9){
    // One clean note. Steady when still, immediate when the pitch moves.
-   const y=midi(d.near.f),move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
+   let y=midi(d.near.f);if(d.mixed&&d.mixed.sure>.5&&Math.abs(d.mixed.vote-y)<.13)y=d.mixed.vote;
+   const move=Math.abs(y-cur),k=Math.min(1,(d.near.q-.45)/.45)**2;
    cur+=(y-cur)*Math.min(1,.03+QN*k*k+(d.near.q>.93?move*6:0));return hear(now,faint?0:1);
   }
   if(d.mixed&&d.mixed.agree>.6&&d.mixed.power>peak*.0005){
@@ -728,7 +733,7 @@ function paint(now){
      $('nums').textContent=n<1?'Exactly on '+name(face.m)+oct(face.m):n>150?'More than '+(Math.floor(n/100)*1)+' half step'+(n>=200?'s':'')+(c<0?' low':' high'):n+' cent'+(n===1?'':'s')+(c<0?' low':' high')}
    }
   }
- }
+ }else{face.nextW=face.want;face.nextM=null}
  if(face.pos!==face.want&&now>=face.stepT){const gap=face.want-face.pos;face.pos+=Math.sign(gap)*Math.ceil(Math.abs(gap)/7);face.stepT=now+STEP;light();if(face.pos===face.want||Math.abs(face.pos)>0)advise()}
 }
 
@@ -736,6 +741,25 @@ function paint(now){
    catches up on the steps it missed, so it gives the same steady reading as a fast one. */
 let heardTo=0,shift=0,hop=20,cost=0,lastRun=0;
 const hist=new Float32Array(32768);
+/* A hand laid on a ringing string pushes its pitch far off just as it dies, often on the way to the next pluck.
+   So when the sound suddenly drops, go back to the reading from before the hand came down and stay there until
+   the string is played again, or until what is left has clearly settled. */
+let past2=[],stopped=null;
+function handOn(R,now){
+ let e=0;const n=Math.round(R*.04),L=big.length;for(let k=L-n;k<L;k++)e+=big[k]*big[k];e=Math.sqrt(e/n);
+ if(past2.length&&now-past2[past2.length-1].t>200){past2=[];stopped=null}
+ const top=past2.reduce((m,q)=>now-q.t<=100?Math.max(m,q.e):m,0),falling=e<top*.5;
+ if(stopped){
+  stopped.low=Math.min(stopped.low,e);if(falling)stopped.t=now;
+  const again=lastPluck>stopped.from&&e>stopped.low*1.6,quiet=now-stopped.t;
+  if(again||(quiet>120&&e>stopped.top*.3)||quiet>500){stopped=null;past2=[]}
+ }else if(falling&&live&&needle!==null&&now-lastPluck>HUSH){
+  const b=past2.findLast(q=>now-q.t>=110&&q.needle!==null);
+  if(b){cur=b.cur;needle=b.needle;easy=b.easy;raw=[];pend=null;trace=trace.filter(q=>q.t<=b.t);stopped={from:now,t:now,top,low:e}}
+ }
+ past2.push({t:now,e,cur,needle,easy});while(now-past2[0].t>240)past2.shift();
+ return stopped;
+}
 function listen(now){
  const at=ctx.currentTime===undefined?now:ctx.currentTime*1000,R=ctx.sampleRate;
  if(!heardTo||at<heardTo||at-heardTo>400){heardTo=at-hop;shift=now-at}
@@ -744,7 +768,7 @@ function listen(now){
  while(at-heardTo>=hop){
   heardTo+=hop;const end=hist.length-Math.round((at-heardTo)*R/1000);if(end<big.length)continue;
   big.set(hist.subarray(end-big.length,end));clock=heardTo+shift;
-  const t0=performance.now();track(detect(R),clock);cost+=(performance.now()-t0-cost)*.05;
+  const t0=performance.now();{const d=detect(R);if(!handOn(R,clock))track(d,clock)}cost+=(performance.now()-t0-cost)*.05;
  }
  hop=cost>13?32:cost<8?20:hop;
 }
