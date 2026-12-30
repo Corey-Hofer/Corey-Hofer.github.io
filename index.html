@@ -5,20 +5,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jubal: Tuner &amp; Chords</title>
 <meta name="description" content="A tuner, chord library and capo finder for guitar, bass, ukulele, violin and more. Works offline.">
-<meta name="theme-color" content="#14211f">
+<meta name="theme-color" content="#f6f2e8">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Jubal">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'forest'}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'paper'}catch(e){}</script>
 <style>
 /* Color schemes. Copy one, change the colors and add its name to THEMES below to make your own. */
-:root{color-scheme:dark;--bg:#14211f;--panel:#1d2e2b;--line:#3b504b;--text:#f3e6c8;--muted:#a9b5a6;--ok:#7be3a4;--near:#f0cf6a;--off:#ffa65c;--far:#ff7f63;--goodbg:#1f5238;--goodtext:#ffffff;--goodsub:#cfe9d8;--okon:#17603a}
+:root{color-scheme:light;--bg:#f6f2e8;--panel:#e9e3d4;--line:#a9a18d;--text:#23261f;--muted:#5a5c50;--ok:#1c7a45;--near:#a87c00;--off:#c65a10;--far:#bd3323;--goodbg:#bfe8cc;--goodtext:#103d22;--goodsub:#2c5a3e;--okon:#8ff0b4}
+:root[data-theme=forest]{color-scheme:dark;--bg:#14211f;--panel:#1d2e2b;--line:#3b504b;--text:#f3e6c8;--muted:#a9b5a6;--ok:#7be3a4;--near:#f0cf6a;--off:#ffa65c;--far:#ff7f63;--goodbg:#1f5238;--goodtext:#ffffff;--goodsub:#cfe9d8;--okon:#17603a}
+:root[data-theme=daylight]{color-scheme:light;--bg:#ffffff;--panel:#eff1f4;--line:#98a2ad;--text:#1a2026;--muted:#55606b;--ok:#127a4b;--near:#9a7400;--off:#c2560c;--far:#c22f2f;--goodbg:#c4efd6;--goodtext:#0b3a24;--goodsub:#24573f;--okon:#7ff0b6}
+:root[data-theme=sky]{color-scheme:light;--bg:#edf5fc;--panel:#d9e7f5;--line:#8ba4bd;--text:#14263a;--muted:#485d73;--ok:#0b775a;--near:#8f6e00;--off:#bd500e;--far:#b92f3a;--goodbg:#b5ead5;--goodtext:#0a3a2c;--goodsub:#1f5745;--okon:#79ecc8}
+:root[data-theme=mint]{color-scheme:light;--bg:#ebf7ef;--panel:#d5eadd;--line:#86a893;--text:#15291f;--muted:#486153;--ok:#14733e;--near:#8a7000;--off:#ba510d;--far:#b5322a;--goodbg:#a6e4bd;--goodtext:#0b3a1f;--goodsub:#215636;--okon:#84efb0}
+:root[data-theme=blush]{color-scheme:light;--bg:#fdf0ee;--panel:#f5ddd9;--line:#bd9891;--text:#37201d;--muted:#73524c;--ok:#1f774a;--near:#936c00;--off:#ba4b0f;--far:#b3243a;--goodbg:#c0eacd;--goodtext:#0f3b22;--goodsub:#27583a;--okon:#8aefb4}
+:root[data-theme=lavender]{color-scheme:light;--bg:#f4f0fb;--panel:#e4dcf3;--line:#a093bd;--text:#271f3a;--muted:#5b5173;--ok:#1a734e;--near:#8c6c00;--off:#b84d11;--far:#b42a4b;--goodbg:#bdead0;--goodtext:#0e3a26;--goodsub:#25573f;--okon:#86eebb}
 :root[data-theme=midnight]{color-scheme:dark;--bg:#0f1628;--panel:#1a2440;--line:#3a4a75;--text:#eaf0ff;--muted:#a4b1d2;--ok:#59e0c5;--near:#ffd66e;--off:#ffa45e;--far:#ff7a85;--goodbg:#0f5a5c;--goodtext:#ffffff;--goodsub:#c8f0ea;--okon:#0b5c50}
 :root[data-theme=rosewood]{color-scheme:dark;--bg:#26150f;--panel:#38211a;--line:#6a4738;--text:#fbe8d3;--muted:#c9ab97;--ok:#a9dd74;--near:#ffd25e;--off:#ff9d4d;--far:#ff7a66;--goodbg:#3f5a20;--goodtext:#ffffff;--goodsub:#e2efcf;--okon:#355a12}
 :root[data-theme=plum]{color-scheme:dark;--bg:#22142e;--panel:#332042;--line:#5f4577;--text:#f6e9ff;--muted:#bda6cd;--ok:#86e59b;--near:#ffd76a;--off:#ff9f6b;--far:#ff7a9c;--goodbg:#2a5a45;--goodtext:#ffffff;--goodsub:#d2efdc;--okon:#1a5c3a}
-:root[data-theme=paper]{color-scheme:light;--bg:#f6f2e8;--panel:#e9e3d4;--line:#a9a18d;--text:#23261f;--muted:#5a5c50;--ok:#1c7a45;--near:#a87c00;--off:#c65a10;--far:#bd3323;--goodbg:#bfe8cc;--goodtext:#103d22;--goodsub:#2c5a3e;--okon:#8ff0b4}
 :root[data-theme=contrast]{color-scheme:dark;--bg:#000000;--panel:#161616;--line:#8a8a8a;--text:#ffffff;--muted:#d0d0d0;--ok:#00e676;--near:#ffe600;--off:#ff9d00;--far:#ff6b5e;--goodbg:#00542b;--goodtext:#ffffff;--goodsub:#e2ffe9;--okon:#00562c}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -44,7 +49,7 @@ select:disabled{opacity:1;color:var(--muted)}
 .cell{fill:var(--panel);transition:fill .16s linear}
 .mid{fill:var(--panel);stroke:var(--ok);stroke-width:2;transition:fill .16s linear}
 .near{fill:var(--near)}.mida{fill:var(--off)}.far{fill:var(--far)}
-.tick{stroke:var(--line);stroke-width:4;stroke-linecap:round}.tick.mid{stroke:var(--ok);stroke-width:7}
+.tick{stroke:var(--line);stroke-width:4;stroke-linecap:round}.tick.fine{stroke-width:2}.rest{fill:var(--line)}.tick.mid{stroke:var(--ok);stroke-width:7}
 .slide{transition:transform .32s cubic-bezier(.3,.7,.3,1)}
 .end{fill:var(--muted);font:14px system-ui,sans-serif;text-anchor:middle}
 #note{fill:var(--text);font-family:system-ui,sans-serif;font-weight:700;text-anchor:middle;letter-spacing:-.02em;transition:fill .25s}
@@ -123,7 +128,7 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 .cards svg{display:block;width:100%;height:44px;margin-bottom:5px;pointer-events:none}
 .two2{grid-template-columns:1fr 1fr}
 .two2 small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
-#themes button{display:flex;flex-direction:column;align-items:center;gap:7px}
+#themes button,#darks button{display:flex;flex-direction:column;align-items:center;gap:7px}
 .sw{display:flex;border-radius:99px;overflow:hidden;border:1px solid;width:66px;height:24px}.sw i{flex:1}
 #lookDone{width:100%;margin-top:16px;background:var(--text);color:var(--bg);font-weight:650}
 @media(max-height:620px){main{gap:8px;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:6px}#stage{min-height:120px}#read{min-height:58px}#say{font-size:22px;min-height:28px}#start{height:52px}.s{min-height:56px}.two .s{min-height:46px}}
@@ -179,13 +184,14 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 <dialog id="look" aria-label="Tuner type and colors">
  <h2>Tuner type</h2><div id="styles" class="cards"></div>
  <h2>Which string to tune</h2><div id="modes" class="cards two2"></div>
- <h2>Colors</h2><div id="themes" class="cards"></div>
+ <h2>Light colors</h2><div id="themes" class="cards"></div>
+ <h2>Dark colors</h2><div id="darks" class="cards"></div>
  <button id="lookDone">Done</button>
 </dialog>
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='13';   // shown at the bottom of the tuner; change it with each update
+const VERSION='14';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -643,35 +649,35 @@ function hear(now,trust=1){
    Instead of drawing every reading, it makes a decision and shows that: which string, which way to turn, and
    roughly how far, as a number of lit blocks. A decision only changes once the sound has clearly moved to the
    next block and stayed there, and the lights then move one block at a time. Nothing on screen can twitch. */
-const EDGE=[4,9,15,22,30,40,55];                   // cents at which each further block lights
-const STEP=60;                                     // ms per block when the lights move
+const POINTS=18,EDGE=Array.from({length:POINTS},(_,n)=>4+n*2.5);   // cents at which each point begins; within 4 is in tune
+const STEP=26;                                     // ms between moves
 const face={m:null,i:null,pos:0,want:0,nextM:null,nextMT:0,nextW:0,nextWT:0,stepT:0,good:false,goodT:0,num:null,numT:0};
 /* Tuner types. They all show the same decision (face.pos: blocks away from in tune, minus is low), so they are
    all equally steady; only the drawing differs. */
 const fromTop=(a,q,y0=178)=>(180+q*Math.sin(a)).toFixed(1)+' '+(y0-q*Math.cos(a)).toFixed(1);
 const ends=(y,x=32)=>`<text x="${x}" y="${y}" class="end">low</text><text x="${360-x}" y="${y}" class="end">high</text>`;
-const tint=d=>d<3?'near':d<5?'mida':'far',all=q=>[...$('arc').querySelectorAll(q)];
+const tint=d=>d<=4?'near':d<=10?'mida':'far',all=q=>[...$('arc').querySelectorAll(q)];
 const STYLES={
  gauge:{name:'Gauge',note:[186,128],make(){
-   let h='';for(let k=-7;k<=7;k++){const a=k*14.4*Math.PI/180,w=6.1*Math.PI/180,o=k?168:174,n=k?136:130;
+   let h='';for(let k=-POINTS;k<=POINTS;k++){const a=(k*5.45+Math.sign(k)*2.6)*Math.PI/180,w=(k?1.95:4.6)*Math.PI/180,o=k?168:174,n=k?136:130;
     h+=`<path class="${k?'cell':'mid'}" d="M${fromTop(a-w,o)}A${o} ${o} 0 0 1 ${fromTop(a+w,o)}L${fromTop(a+w,n)}A${n} ${n} 0 0 0 ${fromTop(a-w,n)}Z"/>`}
    return h+ends(246)},
-  paint(p,d){all('path').forEach((e,n)=>{const k=n-7;if(k)e.setAttribute('class','cell '+(Math.sign(k)===Math.sign(p)&&Math.abs(k)<=d?tint(d):''))})}},
+  paint(p,d){all('path').forEach((e,n)=>{const k=n-POINTS;if(k)e.setAttribute('class','cell '+(Math.sign(k)===Math.sign(p)&&Math.abs(k)<=d?tint(d):''))})}},
  needle:{name:'Needle',note:[250,68],make(){
-   let h='';for(let k=-7;k<=7;k++){const a=k*9.4*Math.PI/180;h+=`<path class="tick ${k?'':'mid'}" d="M${fromTop(a,k?150:142,176)}L${fromTop(a,168,176)}"/>`}
+   let h='';for(let k=-POINTS;k<=POINTS;k++){const a=k*3.7*Math.PI/180,big=k%4===0||Math.abs(k)===POINTS;h+=`<path class="tick ${k?big?'':'fine':'mid'}" d="M${fromTop(a,k?big?148:155:140,176)}L${fromTop(a,168,176)}"/>`}
    return h+`<g id="hand" class="slide" style="transform-origin:180px 176px"><path class="cell" id="blade" d="M175 176L178.6 34h2.8L185 176Z"/><circle class="cell" id="hub" cx="180" cy="176" r="11"/></g>`+ends(150,20)},
-  paint(p,d,heard){$('hand').style.transform=`rotate(${(heard?p:-7)*9.4}deg)`;for(const id of['blade','hub'])$(id).setAttribute('class','cell '+(heard&&d?tint(d):''));$('hand').style.opacity=heard?1:.8}},
- level:{name:'Bubble',note:[128,132],make(){return'<rect class="cell track" x="14" y="160" width="332" height="58" rx="29"/><path class="tick mid" d="M150 164V214M210 164V214" style="stroke-width:3"/><g id="bub" class="slide"><circle class="mid" id="bubc" cx="180" cy="189" r="23"/></g>'+ends(243)},
-  paint(p,d,heard){$('bub').style.transform=`translateX(${p*18.5}px)`;$('bubc').setAttribute('class','mid '+(heard&&d?tint(d):''))}},
+  paint(p,d,heard){$('hand').style.transform=`rotate(${(heard?p:-POINTS)*3.7}deg)`;for(const id of['blade','hub'])$(id).setAttribute('class',heard?d?'cell '+tint(d):'mid':'rest')}},
+ level:{name:'Bubble',note:[128,132],make(){let t='';for(let k=-POINTS;k<=POINTS;k++)if(Math.abs(k)>4)t+=`<path class="tick ${k%4?'fine':''}" d="M${180+k*7.4} ${k%4?208:200}V213"/>`;return'<rect class="cell track" x="14" y="160" width="332" height="58" rx="29"/>'+t+'<path class="tick mid" d="M150 164V214M210 164V214" style="stroke-width:3"/><g id="bub" class="slide"><circle class="mid" id="bubc" cx="180" cy="189" r="23"/></g>'+ends(243)},
+  paint(p,d,heard){$('bub').style.transform=`translateX(${p*7.4}px)`;$('bubc').setAttribute('class','mid '+(heard&&d?tint(d):''))}},
  strobe:{name:'Strobe',note:[128,132],make(){let h='<defs><clipPath id="win"><rect x="14" y="156" width="332" height="66" rx="12"/></clipPath></defs><rect class="cell track" x="14" y="156" width="332" height="66" rx="12"/><g clip-path="url(#win)"><g id="bars">';
-   for(let x=-40;x<400;x+=40)h+=`<rect class="mid bar" style="stroke:none" x="${x}" y="156" width="20" height="66"/>`;return h+'</g></g>'+ends(245)},
+   for(let x=-24;x<384;x+=24)h+=`<rect class="mid bar" style="stroke:none" x="${x}" y="156" width="12" height="66"/>`;return h+'</g></g>'+ends(245)},
   paint(p,d,heard){all('.bar').forEach(e=>e.setAttribute('class',heard&&d?'bar '+tint(d):'bar mid'));$('bars').style.opacity=heard?1:.35},
   // The stripes drift the way the string is off, faster the further it is, and stand still in tune.
-  tick(dt){this.x=((this.x||0)+(face.m===null?0:face.pos*15*dt/1000)+400)%40;$('bars').setAttribute('transform',`translate(${this.x.toFixed(1)} 0)`)}},
- simple:{name:'Big arrows',note:[166,140],make(){let h='';for(let k=1;k<=3;k++){const u=60-k*17,v=192+k*17;h+=`<path class="cell up" d="M130 ${u+15}L180 ${u}L230 ${u+15}V${u+4}L180 ${u-11}L130 ${u+4}Z"/><path class="cell dn" d="M130 ${v-15}L180 ${v}L230 ${v-15}V${v-4}L180 ${v+11}L130 ${v-4}Z"/>`}return h},
-  paint(p,d){const n=d?d<3?1:d<5?2:3:0;all('.up').forEach((e,i)=>e.setAttribute('class','cell up '+(p<0&&i<n?tint(d):'')));all('.dn').forEach((e,i)=>e.setAttribute('class','cell dn '+(p>0&&i<n?tint(d):'')))}}
+  tick(dt){this.x=((this.x||0)+(face.m===null?0:face.pos*5.5*dt/1000)+240)%24;$('bars').setAttribute('transform',`translate(${this.x.toFixed(1)} 0)`)}},
+ simple:{name:'Big arrows',note:[166,140],make(){let h='';for(let k=1;k<=6;k++){const u=66-k*11,v=186+k*11;h+=`<path class="cell up" d="M130 ${u+15}L180 ${u}L230 ${u+15}V${u+8}L180 ${u-7}L130 ${u+8}Z"/><path class="cell dn" d="M130 ${v-15}L180 ${v}L230 ${v-15}V${v-8}L180 ${v+7}L130 ${v-8}Z"/>`}return h},
+  paint(p,d){const n=Math.ceil(d/3);all('.up').forEach((e,i)=>e.setAttribute('class','cell up '+(p<0&&i<n?tint(d):'')));all('.dn').forEach((e,i)=>e.setAttribute('class','cell dn '+(p>0&&i<n?tint(d):'')))}}
 };
-let style=store.get('style','gauge');if(!Object.hasOwn(STYLES,style))style='gauge';
+let style=store.get('style','needle');if(!Object.hasOwn(STYLES,style))style='needle';
 function setStyle(k){
  style=k;const S=STYLES[k];$('arc').innerHTML=S.make();$('note').setAttribute('y',S.note[0]);$('note').style.fontSize=S.note[1]+'px';light();
 }
@@ -680,18 +686,18 @@ function good(on){if(face.good===on)return;face.good=on;document.body.classList.
 function clearFace(){Object.assign(face,{m:null,i:null,pos:0,want:0,nextM:null,num:null,goodT:0,goodAt:0});good(false);light();$('nums').textContent=''}
 function block(c){                                 // which block a pitch belongs in, slow to leave the one it's in
  const a=Math.abs(c),side=Math.sign(c)||1,was=face.want;let n=0;
- while(n<7&&a>EDGE[n])n++;
+ while(n<POINTS&&a>EDGE[n])n++;
  const w=Math.abs(was);
  if(was&&side!==Math.sign(was))return a>EDGE[0]+1.5?side*n:0;
- if(n===w+1&&a<EDGE[w]+(w?1.8:2.5))n=w;            // not clearly past the edge yet
- if(n===w-1&&a>EDGE[n]-(n?1.8:.5))n=w;
+ if(n===w+1&&a<EDGE[w]+(w?1.1:2.2))n=w;            // not clearly past the edge yet
+ if(n===w-1&&a>EDGE[n]-(n?1.1:.5))n=w;
  return side*n;
 }
 function advise(){
  const p=face.pos,d=Math.abs(p);
  if(face.good)return say('In tune');
  if(!d)return say('Almost there, hold it');
- say((p<0?'▲ Tighten':'▼ Loosen')+(d<3?' a little':d>5?' a lot':''));
+ say((p<0?'▲ Tighten':'▼ Loosen')+(d<=4?' a little':d>13?' a lot':''));
 }
 let painted=0;
 function paint(now){
@@ -723,7 +729,7 @@ function paint(now){
    }
   }
  }
- if(face.pos!==face.want&&now>=face.stepT){face.pos+=Math.sign(face.want-face.pos);face.stepT=now+STEP;light();if(face.pos===face.want||Math.abs(face.pos)>0)advise()}
+ if(face.pos!==face.want&&now>=face.stepT){const gap=face.want-face.pos;face.pos+=Math.sign(gap)*Math.ceil(Math.abs(gap)/7);face.stepT=now+STEP;light();if(face.pos===face.want||Math.abs(face.pos)>0)advise()}
 }
 
 /* Listening is timed by the sound itself, in even steps, not by how often the screen redraws. A slow phone
@@ -925,9 +931,10 @@ $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('strum').onclick=
 {let x0=null,y0;$('dia').onpointerdown=e=>{x0=e.clientX;y0=e.clientY};$('dia').onpointerup=e=>{const dx=e.clientX-x0;if(x0!==null&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(e.clientY-y0))step(dx<0?1:-1);x0=null}}
 
 /* Tuner types, modes and colors */
-const THEMES={forest:'Forest',midnight:'Midnight',rosewood:'Rosewood',plum:'Plum',paper:'Paper (light)',contrast:'High contrast'};
+const isDark=k=>['forest','midnight','rosewood','plum','contrast'].includes(k);
+const THEMES={paper:'Paper',daylight:'Daylight',sky:'Sky',mint:'Mint',blush:'Blush',lavender:'Lavender',forest:'Forest',midnight:'Midnight',rosewood:'Rosewood',plum:'Plum',contrast:'High contrast'};
 function setTheme(k){
- if(!Object.hasOwn(THEMES,k))k='forest';document.documentElement.dataset.theme=k;store.set('theme',k);
+ if(!Object.hasOwn(THEMES,k))k='paper';document.documentElement.dataset.theme=k;
  document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
 }
 {
@@ -936,14 +943,14 @@ function setTheme(k){
   level:'<rect x="6" y="14" width="68" height="20" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><path d="M30 14v20M50 14v20" stroke="var(--ok)" stroke-width="2"/><circle cx="58" cy="24" r="8" fill="var(--near)"/>',
   strobe:'<rect x="6" y="12" width="68" height="24" rx="5" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><path d="M14 14v20M28 14v20M42 14v20M56 14v20" stroke="var(--off)" stroke-width="7"/>',
   simple:'<path d="M26 20L40 8L54 20M26 34L40 22L54 34" fill="none" stroke="var(--off)" stroke-width="6"/>'};
- const mark=()=>{for(const [id,v] of [['styles',style],['modes',guide?'guide':'auto'],['themes',document.documentElement.dataset.theme]])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===v)};
+ const mark=()=>{for(const [id,v] of [['styles',style],['modes',guide?'guide':'auto'],['themes',document.documentElement.dataset.theme],['darks',document.documentElement.dataset.theme]])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===v)};
  const add=(id,k,html,go)=>{const b=document.createElement('button');b.dataset.k=k;b.innerHTML=html;b.onclick=()=>{go(k);mark()};$(id).append(b)};
  for(const k in STYLES)add('styles',k,`<svg viewBox="0 0 80 46" aria-hidden="true">${mini[k]}</svg>${STYLES[k].name}`,k=>{setStyle(k);store.set('style',k)});
  const mode=k=>{guide=k==='guide';store.set('mode',k);$('auto').click()};
  add('modes','auto','Auto<small>Follows whichever string you play</small>',mode);
  add('modes','guide','Guide me<small>One string at a time, then moves on by itself</small>',mode);
- for(const k in THEMES)add('themes',k,`<span class="sw"></span>${THEMES[k]}`,setTheme);
- for(const b of $('themes').children){const sw=b.firstChild,rules=[...document.styleSheets[0].cssRules].find(q=>q.selectorText===(b.dataset.k==='forest'?':root':`:root[data-theme="${b.dataset.k}"]`)||q.selectorText===`:root[data-theme=${b.dataset.k}]`);
+ for(const k in THEMES)add(isDark(k)?'darks':'themes',k,`<span class="sw"></span>${THEMES[k]}`,k=>{setTheme(k);store.set('theme',k)});
+ for(const b of [...$('themes').children,...$('darks').children]){const sw=b.firstChild,rules=[...document.styleSheets[0].cssRules].find(q=>q.selectorText===(b.dataset.k==='paper'?':root':`:root[data-theme="${b.dataset.k}"]`)||q.selectorText===`:root[data-theme=${b.dataset.k}]`);
   sw.style.borderColor=rules.style.getPropertyValue('--line');for(const c of['--bg','--text','--ok','--off']){const i=document.createElement('i');i.style.background=rules.style.getPropertyValue(c);sw.append(i)}}
  $('lookBtn').onclick=()=>{mark();$('look').showModal()};$('lookDone').onclick=()=>$('look').close();
  $('look').onclick=e=>{if(e.target===$('look'))$('look').close()};
