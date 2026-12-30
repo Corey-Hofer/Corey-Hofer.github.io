@@ -191,7 +191,7 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='15';   // shown at the bottom of the tuner; change it with each update
+const VERSION='16';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -315,7 +315,9 @@ function refine(b,rate,p){
 let ctx,stream,an,buf,cur=null,pend=null,peak=0,switched=0,solo=true,lastHeard=0,lastText=0,live=false,wasOk=false,okSince=0,shown=null,trace=[],wake,tone=null,running=false,starting=false;
 // auto = started by the app rather than by a tap.
 async function start(auto){
- if(starting)return;starting=true;$('start').disabled=true;
+ if(starting)return;
+ if(held&&wakeMic())return;
+ starting=true;$('start').disabled=true;
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw{name:'Insecure'};
   stream?.getTracks().forEach(t=>t.stop());
@@ -345,10 +347,30 @@ async function ensureCtx(auto){
  const go=ctx.resume();go.catch(()=>{});if(auto)await Promise.race([go,new Promise(r=>setTimeout(r,500))]);else await go;
 }
 for(const ev of ['pointerup','keydown'])document.addEventListener(ev,()=>{if(waiting)ctx.resume().catch(()=>{})},true);
-function stop(){running=waiting=false;$('micOff').hidden=true;stream?.getTracks().forEach(t=>t.stop());$('start').hidden=false;wake?.release().catch(()=>{});wake=null}
+/* Some phones ask "Allow microphone?" every single time it is switched on (iPhones, and "Only this time" on Android).
+   There, leaving the tuner silences the microphone instead of giving it back, so coming back doesn't ask again.
+   It is given back after ten minutes. Phones that remember the answer simply switch it off. */
+let remembered=false,held=0;
+const asked=(async()=>{try{remembered=(await navigator.permissions.query({name:'microphone'})).state==='granted'}catch{}})();
+function pause(){
+ const t=stream?.getAudioTracks()[0];
+ if(remembered||!t||t.readyState!=='live')return stop();
+ running=waiting=false;t.enabled=false;ctx?.suspend().catch(()=>{});wake?.release().catch(()=>{});wake=null;$('micOff').hidden=true;$('start').hidden=false;
+ held=setTimeout(stop,600000);
+}
+function wakeMic(){
+ clearTimeout(held);held=0;const t=stream?.getAudioTracks()[0],mine=stream;
+ if(!t||t.readyState!=='live')return false;
+ t.enabled=true;running=true;heardTo=0;$('start').hidden=true;$('micOff').hidden=false;store.set('mic','1');idle();keepAwake();
+ ensureCtx(true).then(()=>{if(running&&ctx.state!=='running'){waiting=true;say('Tap anywhere to start listening')}}).catch(()=>{});
+ // If the phone never gives the sound back, fetch the microphone afresh.
+ setTimeout(()=>{if(stream===mine&&running&&!document.hidden&&(t.muted||t.readyState!=='live'))start(true)},2500);
+ return true;
+}
+function stop(){clearTimeout(held);held=0;running=waiting=false;$('micOff').hidden=true;stream?.getTracks().forEach(t=>t.stop());$('start').hidden=false;wake?.release().catch(()=>{});wake=null}
 async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopTone();if(running){stop();resumeLater=true}}
+ if(document.hidden){stopTone();if(running){pause();resumeLater=true}}
  else if(resumeLater&&!$('tuner').hidden){resumeLater=false;start(true)}
 });
 let resumeLater=false;
@@ -987,7 +1009,7 @@ function tab(to){
  const was=!$('chords').hidden;
  for(const [k,view,btn] of [['t','tuner','tabT'],['c','chords','tabC'],['k','capo','tabK']]){$(view).hidden=k!==to;$(btn).setAttribute('aria-selected',k===to)}
  store.set('tab',to);
- if(to!=='t'){stopTone();if(running){micBack=true;stop();reset();idle()}}
+ if(to!=='t'){stopTone();if(running){micBack=true;pause();reset();idle()}}
  if(to!=='c'){ringing.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,.02));ringing=[]}
  if(to==='c'){
   // Follow the tuner's instrument when it has changed and has chord shapes.
@@ -1057,8 +1079,8 @@ if('serviceWorker'in navigator&&isSecureContext){
  const had=navigator.serviceWorker.controller;
  let fresh=false;const swap=()=>{if(fresh){fresh=false;location.reload()}};
  // Install an update by itself: at once if nothing is being tuned yet, otherwise next time the app is left.
- navigator.serviceWorker.oncontrollerchange=()=>{if(!had)return;fresh=true;if(performance.now()<15000&&!done.size&&!live)swap();else $('footText').textContent='Update ready.'};
- document.addEventListener('visibilitychange',()=>{if(document.hidden)swap()});
+ navigator.serviceWorker.oncontrollerchange=()=>{if(!had)return;fresh=true;if(performance.now()<15000&&!done.size&&!live&&(remembered||!running&&!starting))swap();else $('footText').textContent='Update ready.'};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&(remembered||!stream?.active))swap()});   // a reload would make the phone ask again
  // An app left open in the background checks again when it comes back.
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.serviceWorker.getRegistration().then(q=>q?.update()).catch(()=>{})});
  navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!$('footText').textContent)$('footText').textContent='Version '+VERSION+'.';navigator.storage?.persist?.().catch(()=>{})})
