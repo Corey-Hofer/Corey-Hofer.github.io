@@ -32,15 +32,24 @@ select:disabled{opacity:1;color:var(--muted)}
 .ref{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .ref button{border:0;background:none;width:42px;padding:0;font-size:22px}
 .ref output{min-width:62px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px}
-#read{text-align:center;color:var(--muted)}
-#read.ok{color:var(--ok)}#read.off{color:var(--off)}
-#note{font-size:clamp(76px,17vh,136px);line-height:1;font-weight:700;letter-spacing:-.03em}
-#note sub{font-size:.32em;font-weight:500;letter-spacing:0;vertical-align:baseline;margin-left:.08em}
-#say{font-size:21px;font-weight:600;min-height:30px}
-#nums{font-size:15px;color:var(--muted);min-height:21px;font-variant-numeric:tabular-nums}
-#stage{flex:1 1 0;min-height:110px;position:relative}
-#trace{position:absolute;inset:0;width:100%;height:100%}
-#start{position:absolute;inset:0;margin:auto;width:min(270px,90%);height:62px;font-size:19px;font-weight:650;background:var(--text);color:var(--bg);border:0}
+#stage{flex:1 1 0;min-height:150px;position:relative}
+#face{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#arc path{fill:var(--panel);transition:fill .16s linear}
+#arc path.mid{stroke:var(--ok);stroke-width:2}
+#arc path.near{fill:#f0cf6a}#arc path.mida{fill:var(--off)}#arc path.far{fill:#ff7f63}
+.end{fill:var(--muted);font:14px system-ui,sans-serif;text-anchor:middle}
+#note{fill:var(--text);font:700 128px system-ui,sans-serif;text-anchor:middle;letter-spacing:-3px;transition:fill .25s}
+#note .sub{font-size:38px;font-weight:500;letter-spacing:0;fill:var(--muted)}
+#read{text-align:center;min-height:72px}
+#say{font-size:27px;font-weight:700;line-height:1.25;min-height:34px;transition:color .25s}
+#nums{font-size:15px;color:var(--muted);min-height:22px;margin-top:2px}
+body{transition:background-color .35s}
+body.good{background:#1f5238}
+body.good #arc path{fill:var(--ok)}
+body.good #note,body.good #say{fill:#fff;color:#fff}
+body.good #nums,body.good #foot,body.good #note .sub,body.good .end{color:#cfe9d8;fill:#cfe9d8}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#start{position:absolute;inset:22% 0 0;margin:auto;width:min(212px,60%);height:62px;font-size:18px;font-weight:650;background:var(--text);color:var(--bg);border:0}
 #strings{display:grid;gap:6px}
 .s{min-height:72px;min-width:0;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:21px;font-weight:650;position:relative;overflow:hidden}
 .two .s{min-height:52px;font-size:19px}
@@ -95,7 +104,7 @@ nav button:focus-visible{outline-offset:-4px}
 #swap b{font-weight:400;color:var(--muted)}
 #tip{font-size:13px;color:var(--muted);text-align:center;margin:0}
 @media(max-width:360px){#swap{font-size:13px;gap:4px}.six button{font-size:13px}#roots button.acc{font-size:12px}}
-@media(max-height:620px){main{gap:8px;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:6px}#stage{min-height:70px}#note{font-size:64px}#start{height:52px}.s{min-height:56px}.two .s{min-height:46px}}
+@media(max-height:620px){main{gap:8px;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:6px}#stage{min-height:120px}#read{min-height:58px}#say{font-size:22px;min-height:28px}#start{height:52px}.s{min-height:56px}.two .s{min-height:46px}}
 </style>
 </head>
 <body>
@@ -104,12 +113,13 @@ nav button:focus-visible{outline-offset:-4px}
   <select id="inst" aria-label="Instrument"></select>
   <select id="tuning" aria-label="Tuning"></select>
  </div>
- <div id="read">
-  <div id="note">–</div>
-  <div id="say">Ready when you are</div>
-  <div id="nums"></div>
+ <div id="stage">
+  <svg id="face" viewBox="0 0 360 252" role="img" aria-label="Tuning gauge"><g id="arc"></g>
+   <text x="32" y="246" class="end">low</text><text x="328" y="246" class="end">high</text>
+   <text id="note" x="180" y="186"></text></svg>
+  <button id="start">Turn on microphone</button>
  </div>
- <div id="stage"><canvas id="trace" aria-hidden="true"></canvas><button id="start">Turn on microphone</button></div>
+ <div id="read" aria-live="polite"><div id="say"></div><div id="nums"></div></div>
  <div id="strings" role="group" aria-label="Strings, low to high"></div>
  <div class="row" id="bottom">
   <button id="auto" aria-pressed="true">Auto</button>
@@ -148,7 +158,7 @@ nav button:focus-visible{outline-offset:-4px}
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='11';   // shown at the bottom of the tuner; change it with each update
+const VERSION='12';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -317,7 +327,7 @@ async function playTone(){
  o.frequency.value=hz(strings[locked].m);
  g.gain.value=0;g.gain.setTargetAtTime(.5,ctx.currentTime,.03);
  o.connect(g).connect(ctx.destination);o.start();tone={o,g};toneLabel();
- const m=strings[locked].m;show(m);cls('');say('Playing '+name(m)+oct(m));$('nums').textContent=hz(m).toFixed(1)+' Hz';
+ const m=strings[locked].m;clearFace();show(m);say('Playing '+name(m)+oct(m));$('nums').textContent=hz(m).toFixed(1)+' Hz';
 }
 function toneLabel(){
  const b=$('tone'),t=strings;b.classList.toggle('on',!!tone);b.disabled=locked===null;
@@ -326,14 +336,13 @@ function toneLabel(){
 
 /* Display */
 function say(t){if($('say').textContent!==t)$('say').textContent=t}
-function cls(c){$('read').className=c}
 function show(m){
- if(shown===m)return;shown=m;const n=$('note');n.textContent=m===null?'–':name(m);
- if(m!==null){const s=document.createElement('sub');s.textContent=oct(m);n.append(s)}
+ const n=$('note');if(n.dataset.m===String(m))return;n.dataset.m=String(m);n.textContent=m===null?'':name(m);
+ if(m!==null){const s=document.createElementNS('http://www.w3.org/2000/svg','tspan');s.setAttribute('class','sub');s.textContent=oct(m);n.append(s)}
 }
 function idle(){
- cls('');$('nums').textContent='';mark(locked);
- if(locked!==null){show(strings[locked].m);say(running?'Only listening for this string':'Ready when you are')}
+ clearFace();mark(locked);shown=null;
+ if(locked!==null){show(strings[locked].m);say(running?'Play this string':'Ready when you are')}
  else{show(null);say(running?(strings?'Play any string':'Play any note'):'Ready when you are')}
 }
 function mark(i){[...$('strings').children].forEach((b,k)=>b.classList.toggle('on',k===i))}
@@ -453,7 +462,7 @@ function partials(rate){
  return{x:cur+C/W/100,agree:W/all,power};
 }
 
-function reset(){onString=null;solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;trace=[];raw=[];needle=null}
+function reset(){onString=null;solo=true;peak=0;past=[];cur=pend=null;live=wasOk=false;okSince=0;lastText=0;raw=[];needle=null;trace=[]}
 
 /* Telling the instrument from the room. The room's own loudness is learned while nothing is being played.
    A new note has to be clearly louder than that, hold a steady pitch (talking slides about), and, except for
@@ -482,7 +491,7 @@ function track(d,now){
  const take=v=>{
   cur=v;onString=null;pend=null;live=true;peak=0;okSince=0;lastText=0;raw=[];needle=null;
   const p=partials(ctx.sampleRate);if(p&&p.agree>.5&&Math.abs(p.x-cur)<.45)cur=p.x;   // start from the exact pitch
-  if(trace.length)trace.push({gap:1,t:now});return hear(now)};
+  return hear(now)};
  let fresh=null,x=null;
  if(d&&d.fresh&&d.level>.0007){
   let plucked=now-lastPluck<350;
@@ -538,7 +547,7 @@ function track(d,now){
   const early=now-began<700;if(!early)proven=true;
   if(doubt>(early?90:380)){
    live=false;okSince=0;pend=null;doubt=0;trial=[];
-   if(early&&needle===null)raw=[];cls('');
+   if(early&&needle===null)raw=[];
    return;
   }
  }
@@ -556,7 +565,7 @@ function track(d,now){
   if(d.near&&d.near.q>.5){const y=midi(d.near.f),k=Math.max(0,(d.near.q-.45)/.45)**2;cur+=(y-cur)*(.012+.13*k*k);return hear(now,d.near.q>.72?.6:d.near.q>.6?.4:0)}
  }
  // Gone quiet: leave the last reading on screen, greyed, until the next note.
- if(live&&now-lastHeard>400){live=false;okSince=0;pend=null;cls('')}
+ if(live&&now-lastHeard>400){live=false;okSince=0;pend=null}
 }
 /* The needle. It always heads for the pitch being heard, and how fast depends on how far off it is: a hair's
    breadth is wobble and gets averaged away, while a real move of the peg is followed closely. It never waits
@@ -591,42 +600,74 @@ function hear(now,trust=1){
   target=t[i].m}
  else if(shown!==null&&Math.abs(shown-x)<.56)target=shown;
  lastHeard=now;moveNeedle(now,trust);if(needle===null)return;       // keep what's on screen until this is ready
- if(shown!==target){show(target);lastText=0;number=null}
- mark(i);
+ shown=target;
  const c=(needle-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);wasOk=ok;
- cls(ok?'ok':'off');
- say(ok?'In tune':c<0?(Math.abs(c)>150?'Much too low, tighten':'Too low, tighten'):(c>150?'Much too high, loosen':'Too high, loosen'));
- if(now-lastText>130&&(number===null||Math.abs(c-number)>.7)){lastText=now;number=c;const r=Math.round(c);$('nums').textContent=(r>0?'+':r<0?'−':'')+Math.abs(r)+' cents, '+hz(needle).toFixed(1)+' Hz'}
- trace.push({t:now,c,ok});
- if(!ok)okSince=0;else if(!okSince)okSince=now;
- else if(i!==null&&now-okSince>500&&!done.has(i)){done.add(i);labels();navigator.vibrate?.(40)}
+ trace.push({t:now,c,ok,m:target,i});while(now-trace[0].t>700)trace.shift();
 }
 
-const cv=$('trace'),g=cv.getContext('2d');let W=0,H=0;
-new ResizeObserver(()=>{const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}).observe(cv);
-const css=getComputedStyle(document.documentElement),C=k=>css.getPropertyValue(k).trim();
-const col={line:C('--line'),muted:C('--muted'),ok:C('--ok'),off:C('--off'),panel:C('--panel')};
-const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),shades=[col.off,col.ok].map(c=>Array.from({length:33},(_,i)=>{const f=.1+.9*i/32,a=rgb(c),b=rgb(C('--bg'));return'rgb('+a.map((v,k)=>Math.round(v*f+b[k]*(1-f))).join()+')'}));
-const fade=(ok,f)=>shades[+ok][Math.max(0,Math.min(32,Math.round(f*32)))];
-const SPAN=5000;            // ms of history on screen
-function draw(now){
- g.clearRect(0,0,W,H);const mid=W/2,k=(W/2-14)/50,top=26;
- g.fillStyle=col.panel;g.fillRect(mid-IN_TUNE*k,top,IN_TUNE*k*2,H-top);
- g.font='13px system-ui,sans-serif';g.textAlign='center';g.fillStyle=col.muted;g.strokeStyle=col.line;g.lineWidth=1;
- for(const c of[-50,-25,0,25,50]){const x=mid+c*k;g.fillText(c===-50?'low':c===50?'high':c===0?'0':Math.abs(c),x,13);g.beginPath();g.moveTo(x,top);g.lineTo(x,H);g.stroke()}
- while(trace.length>1&&now-trace[0].t>SPAN)trace.shift();
- const X=p=>mid+Math.max(-50,Math.min(50,p.c))*k,Y=p=>top+9+(now-p.t)/SPAN*(H-top-9);
- g.lineWidth=4;g.lineCap=g.lineJoin='round';
- const join=i=>{const a=trace[i-1],b=trace[i];return a&&b&&!a.gap&&!b.gap&&b.t-a.t<=450};
- for(let i=1;i<trace.length;i++){if(!join(i))continue;
-  // Curve through the midpoints, in solid faded colors, so it reads as one line.
-  const a=trace[i-1],b=trace[i],x0=join(i-1)?(X(trace[i-2])+X(a))/2:X(a),y0=join(i-1)?(Y(trace[i-2])+Y(a))/2:Y(a),end=i===trace.length-1||!join(i+1);
-  g.strokeStyle=fade(b.ok,1-(now-b.t)/SPAN);g.beginPath();g.moveTo(x0,y0);g.quadraticCurveTo(X(a),Y(a),(X(a)+X(b))/2,(Y(a)+Y(b))/2);if(end)g.lineTo(X(b),Y(b));g.stroke()}
- g.globalAlpha=1;
- const l=trace[trace.length-1];
- if(l&&!l.gap){g.beginPath();g.arc(X(l),top+9,live?9:7,0,7);
-  if(live){g.fillStyle=l.ok?col.ok:col.off;g.fill()}else{g.fillStyle=C('--bg');g.fill();g.lineWidth=2;g.strokeStyle=col.muted;g.stroke()}}
+/* ---------- The face of the tuner ----------
+   Instead of drawing every reading, it makes a decision and shows that: which string, which way to turn, and
+   roughly how far, as a number of lit blocks. A decision only changes once the sound has clearly moved to the
+   next block and stayed there, and the lights then move one block at a time. Nothing on screen can twitch. */
+const EDGE=[4,9,15,22,30,40,55];                   // cents at which each further block lights
+const STEP=60;                                     // ms per block when the lights move
+const face={m:null,i:null,pos:0,want:0,nextM:null,nextMT:0,nextW:0,nextWT:0,stepT:0,good:false,goodT:0,num:null,numT:0};
+{ // fifteen blocks around an arc, seven each side of the green middle one
+ const P=(a,q)=>(180+q*Math.sin(a)).toFixed(1)+' '+(178-q*Math.cos(a)).toFixed(1);
+ for(let k=-7;k<=7;k++){const a=k*14.4*Math.PI/180,h=6.1*Math.PI/180,e=document.createElementNS('http://www.w3.org/2000/svg','path'),out=k?168:174,inn=k?136:130;
+  e.setAttribute('d',`M${P(a-h,out)}A${out} ${out} 0 0 1 ${P(a+h,out)}L${P(a+h,inn)}A${inn} ${inn} 0 0 0 ${P(a-h,inn)}Z`);if(!k)e.setAttribute('class','mid');$('arc').append(e)}
 }
+function light(){
+ [...$('arc').children].forEach((e,n)=>{const k=n-7,on=k&&Math.sign(k)===Math.sign(face.pos)&&Math.abs(k)<=Math.abs(face.pos),d=Math.abs(face.pos);
+  e.setAttribute('class',!k?'mid':on?(d<3?'near':d<5?'mida':'far'):'')});
+}
+function good(on){if(face.good===on)return;face.good=on;document.body.classList.toggle('good',on)}
+function clearFace(){Object.assign(face,{m:null,i:null,pos:0,want:0,nextM:null,num:null});good(false);light();$('nums').textContent=''}
+function block(c){                                 // which block a pitch belongs in, slow to leave the one it's in
+ const a=Math.abs(c),side=Math.sign(c)||1,was=face.want;let n=0;
+ while(n<7&&a>EDGE[n])n++;
+ const w=Math.abs(was);
+ if(was&&side!==Math.sign(was))return a>EDGE[0]+1.5?side*n:0;
+ if(n===w+1&&a<EDGE[w]+(w?1.8:2.5))n=w;            // not clearly past the edge yet
+ if(n===w-1&&a>EDGE[n]-(n?1.8:.5))n=w;
+ return side*n;
+}
+function advise(){
+ const p=face.pos,d=Math.abs(p);
+ if(face.good)return say('In tune');
+ if(!d)return say('Almost there, hold it');
+ say((p<0?'▲ Tighten':'▼ Loosen')+(d<3?' a little':d>5?' a lot':''));
+}
+function paint(now){
+ const l=trace[trace.length-1];
+ if(l&&!l.gap&&now-l.t<140){
+  // Which string: believe a change once it has lasted a moment.
+  if(l.m!==face.m){
+   if(face.nextM!==l.m){face.nextM=l.m;face.nextMT=now}
+   if(now-face.nextMT>=(face.m===null?60:150)){
+    Object.assign(face,{m:l.m,i:l.i,pos:0,want:0,nextW:0,nextWT:now,num:null,goodT:0});good(false);light();show(l.m);mark(l.i);say('Listening');$('nums').textContent='';face.stepT=now+90;
+   }
+  }else face.nextM=null;
+  if(l.m===face.m){
+   const recent=trace.filter(q=>!q.gap&&q.m===face.m&&now-q.t<280).map(q=>q.c);
+   if(recent.length>3){
+    const c=middle(recent),w=block(c);
+    if(w!==face.want){if(face.nextW!==w){if(face.nextW===face.want||Math.sign(face.nextW-face.want)!==Math.sign(w-face.want))face.nextWT=now;face.nextW=w}
+     if(now-face.nextWT>=140)face.want=w}
+    else face.nextW=w;
+    // In tune has to hold for a moment before it is announced.
+    if(face.want===0&&face.pos===0&&now>face.stepT){if(!face.goodT)face.goodT=now;
+     if(now-face.goodT>280&&!face.good){good(true);advise();if(face.i!==null&&!done.has(face.i)){done.add(face.i);labels()}navigator.vibrate?.(40)}
+     else if(!face.good)advise()}
+    else if(face.want!==0){face.goodT=0;good(false)}
+    if(now-face.numT>450&&(face.num===null||Math.abs(c-face.num)>=2)&&now>face.stepT){face.num=c;face.numT=now;const n=Math.round(Math.abs(c));
+     $('nums').textContent=n<1?'Exactly on '+name(face.m)+oct(face.m):n>150?'More than '+(Math.floor(n/100)*1)+' half step'+(n>=200?'s':'')+(c<0?' low':' high'):n+' cent'+(n===1?'':'s')+(c<0?' low':' high')}
+   }
+  }
+ }
+ if(face.pos!==face.want&&now>=face.stepT){face.pos+=Math.sign(face.want-face.pos);face.stepT=now+STEP;light();if(face.pos===face.want||Math.abs(face.pos)>0)advise()}
+}
+
 /* Listening is timed by the sound itself, in even steps, not by how often the screen redraws. A slow phone
    catches up on the steps it missed, so it gives the same steady reading as a fast one. */
 let heardTo=0,shift=0,hop=20,cost=0,lastRun=0;
@@ -648,7 +689,7 @@ function loop(now){
  requestAnimationFrame(loop);
  if(running){
   if(!tone&&now>muteUntil)listen(now);else heardTo=0;
-  draw(now);
+  paint(now);
  }
 }
 
