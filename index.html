@@ -50,7 +50,7 @@ select:disabled{opacity:1;color:var(--muted)}
 .mid{fill:var(--panel);stroke:var(--ok);stroke-width:2;transition:fill .16s linear}
 .near{fill:var(--near)}.mida{fill:var(--off)}.far{fill:var(--far)}
 .tick{stroke:var(--line);stroke-width:4;stroke-linecap:round}.tick.fine{stroke-width:2}.rest{fill:var(--line)}.tick.mid{stroke:var(--ok);stroke-width:7}
-.slide{transition:transform .32s cubic-bezier(.3,.7,.3,1)}
+.slide{transition:none}.tr{fill:none;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke:var(--ok)}.tr.near{fill:none;stroke:var(--near)}.tr.mida{fill:none;stroke:var(--off)}.tr.far{fill:none;stroke:var(--far)}
 .end{fill:var(--muted);font:14px system-ui,sans-serif;text-anchor:middle}
 #note{fill:var(--text);font-family:system-ui,sans-serif;font-weight:700;text-anchor:middle;letter-spacing:-.02em;transition:fill .25s}
 #note .sub{font-size:.3em;font-weight:500;letter-spacing:0;fill:var(--muted)}
@@ -191,7 +191,7 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='16';   // shown at the bottom of the tuner; change it with each update
+const VERSION='17';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -642,12 +642,18 @@ let onString=null,raw=[],needle=null,easy=0,needleT=0,number=null;
 const middle=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2};
 const HUSH=150;
 function moveNeedle(now,trust){
- const struck=now-lastPluck;
+ const struck=now-(anew?strike:Math.max(lastPluck,strike));
  if(trust>0&&!(needle!==null&&struck>=0&&struck<HUSH)){raw.push({t:now,x:cur});while(raw.length&&now-raw[0].t>95)raw.shift()}
  const dt=Math.max(0,Math.min(100,now-needleT));needleT=now;
  if(needle===null){
   if(raw.length<3||now-raw[0].t<75)return;       // let the pluck settle for a moment
   needle=easy=middle(raw.map(r=>r.x));return;
+ }
+ // Played again: measure afresh instead of sliding over from the old reading.
+ if(anew&&now-strike>700)anew=false;
+ if(anew&&raw.length>3&&now-raw[0].t>=60){
+  const v=raw.map(r=>r.x),m=middle(v);
+  if(Math.max(...v)-Math.min(...v)<.08){anew=false;trace=[];snapT=now;if(Math.abs(m-needle)>.03)needle=easy=m}
  }
  const last=raw.filter(r=>now-r.t<=95);
  if(last.length>2){
@@ -669,7 +675,7 @@ function hear(now,trust=1){
  lastHeard=now;moveNeedle(now,trust);if(needle===null)return;       // keep what's on screen until this is ready
  shown=target;
  const c=(needle-target)*100,ok=Math.abs(c)<=(wasOk?IN_TUNE+1.5:IN_TUNE);wasOk=ok;
- trace.push({t:now,c,ok,m:target,i});while(now-trace[0].t>700)trace.shift();
+ if(!anew||now-strike>500)trace.push({t:now,c,ok,m:target,i});while(trace.length&&now-trace[0].t>700)trace.shift();
 }
 
 /* ---------- The face of the tuner ----------
@@ -679,8 +685,8 @@ function hear(now,trust=1){
 const POINTS=18,EDGE=Array.from({length:POINTS},(_,n)=>4+n*2.5);   // cents at which each point begins; within 4 is in tune
 const STEP=26;                                     // ms between moves
 const face={m:null,i:null,pos:0,want:0,nextM:null,nextMT:0,nextW:0,nextWT:0,stepT:0,good:false,goodT:0,num:null,numT:0};
-/* Tuner types. They all show the same decision (face.pos: blocks away from in tune, minus is low), so they are
-   all equally steady; only the drawing differs. */
+/* Tuner types. They all show the same decision (face.pos: blocks away from in tune, minus is low), so they
+   always agree; only the drawing differs. */
 const fromTop=(a,q,y0=178)=>(180+q*Math.sin(a)).toFixed(1)+' '+(y0-q*Math.cos(a)).toFixed(1);
 const ends=(y,x=32)=>`<text x="${x}" y="${y}" class="end">low</text><text x="${360-x}" y="${y}" class="end">high</text>`;
 const tint=d=>d<=4?'near':d<=10?'mida':'far',all=q=>[...$('arc').querySelectorAll(q)];
@@ -693,20 +699,36 @@ const STYLES={
  needle:{name:'Needle',note:[250,68],make(){
    let h='';for(let k=-POINTS;k<=POINTS;k++){const a=k*3.7*Math.PI/180,big=k%4===0||Math.abs(k)===POINTS;h+=`<path class="tick ${k?big?'':'fine':'mid'}" d="M${fromTop(a,k?big?148:155:140,176)}L${fromTop(a,168,176)}"/>`}
    return h+`<g id="hand" class="slide" style="transform-origin:180px 176px"><path class="cell" id="blade" d="M175 176L178.6 34h2.8L185 176Z"/><circle class="cell" id="hub" cx="180" cy="176" r="11"/></g>`+ends(150,20)},
-  paint(p,d,heard){$('hand').style.transform=`rotate(${(heard?p:-POINTS)*3.7}deg)`;for(const id of['blade','hub'])$(id).setAttribute('class',heard?d?'cell '+tint(d):'mid':'rest')}},
- level:{name:'Bubble',note:[128,132],make(){let t='';for(let k=-POINTS;k<=POINTS;k++)if(Math.abs(k)>4)t+=`<path class="tick ${k%4?'fine':''}" d="M${180+k*7.4} ${k%4?208:200}V213"/>`;return'<rect class="cell track" x="14" y="160" width="332" height="58" rx="29"/>'+t+'<path class="tick mid" d="M150 164V214M210 164V214" style="stroke-width:3"/><g id="bub" class="slide"><circle class="mid" id="bubc" cx="180" cy="189" r="23"/></g>'+ends(243)},
-  paint(p,d,heard){$('bub').style.transform=`translateX(${p*7.4}px)`;$('bubc').setAttribute('class','mid '+(heard&&d?tint(d):''))}},
- strobe:{name:'Strobe',note:[128,132],make(){let h='<defs><clipPath id="win"><rect x="14" y="156" width="332" height="66" rx="12"/></clipPath></defs><rect class="cell track" x="14" y="156" width="332" height="66" rx="12"/><g clip-path="url(#win)"><g id="bars">';
-   for(let x=-24;x<384;x+=24)h+=`<rect class="mid bar" style="stroke:none" x="${x}" y="156" width="12" height="66"/>`;return h+'</g></g>'+ends(245)},
-  paint(p,d,heard){all('.bar').forEach(e=>e.setAttribute('class',heard&&d?'bar '+tint(d):'bar mid'));$('bars').style.opacity=heard?1:.35},
-  // The stripes drift the way the string is off, faster the further it is, and stand still in tune.
-  tick(dt){this.x=((this.x||0)+(face.m===null?0:face.pos*5.5*dt/1000)+240)%24;$('bars').setAttribute('transform',`translate(${this.x.toFixed(1)} 0)`)}},
+  paint(p,d,heard){for(const id of['blade','hub'])$(id).setAttribute('class',heard?d?'cell '+tint(d):'mid':'rest')},
+  move(x){$('hand').style.transform=`rotate(${(x*3.7).toFixed(2)}deg)`}},
+ level:{name:'Bubble',note:[128,132],make(){let t='';for(let k=-POINTS;k<=POINTS;k++)if(Math.abs(k)>4)t+=`<path class="tick ${k%4?'fine':''}" d="M${180+Math.sign(k)*10+k*6.8} ${k%4?208:200}V213"/>`;return'<rect class="cell track" x="14" y="160" width="332" height="58" rx="29"/>'+t+'<path class="tick mid" d="M152 164V214M208 164V214" style="stroke-width:3"/><g id="bub" class="slide"><circle class="mid" id="bubc" cx="180" cy="189" r="23"/></g>'+ends(243)},
+  paint(p,d,heard){$('bubc').setAttribute('class','mid '+(heard&&d?tint(d):''))},
+  move(x){$('bub').style.transform=`translateX(${apart(x,6.8,10).toFixed(1)}px)`}},
+ // The last few seconds as a line rising from the dot: straight up the middle is in tune.
+ trail:{name:'Trail',note:[250,68],make(){this.pts=[];this.at=0;let g='';for(let k=-2;k<=2;k++)if(k)g+=`<path class="tick fine" d="M${180+k*72} 24V150"/>`;
+   return'<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="120"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="soft" maskUnits="userSpaceOnUse" x="0" y="0" width="360" height="200"><rect width="360" height="200" fill="url(#fade)"/></mask></defs><g mask="url(#soft)">'+g+'<path class="tick mid" d="M166 8V172M194 8V172" style="stroke-width:2.5"/><g id="line"></g></g><circle class="mid slide" id="dot" cx="180" cy="172" r="10"/>'+ends(196,26)},
+  paint(p,d,heard){$('dot').setAttribute('class',(heard?d?tint(d):'mid':'rest')+' slide')},
+  move(x,dt,on){const X=180+apart(x,7.4,6);$('dot').setAttribute('cx',X.toFixed(1));if(!on)return;
+   this.at+=dt;const a=this.pts,c=face.pos?tint(Math.abs(face.pos)):'ok',z=a[a.length-1];if(!z||this.at-z.t>=40)a.push({t:this.at,x:X,c});while(this.at-a[0].t>4800)a.shift();
+   const xy=q=>q.x.toFixed(1)+' '+(172-(this.at-q.t)*.035).toFixed(1);let h='',d='',was=null;
+   a.forEach((q,i)=>{if(q.c!==was){if(was)h+=`<path class="tr ${was}" d="${d}"/>`;d='M'+xy(a[Math.max(0,i-1)]);was=q.c}d+='L'+xy(q)});
+   $('line').innerHTML=h+`<path class="tr ${was}" d="${d}L${X.toFixed(1)} 172"/>`}},
  simple:{name:'Big arrows',note:[166,140],make(){let h='';for(let k=1;k<=6;k++){const u=66-k*11,v=186+k*11;h+=`<path class="cell up" d="M130 ${u+15}L180 ${u}L230 ${u+15}V${u+8}L180 ${u-7}L130 ${u+8}Z"/><path class="cell dn" d="M130 ${v-15}L180 ${v}L230 ${v-15}V${v-8}L180 ${v+7}L130 ${v-8}Z"/>`}return h},
   paint(p,d){const n=Math.ceil(d/3);all('.up').forEach((e,i)=>e.setAttribute('class','cell up '+(p<0&&i<n?tint(d):'')));all('.dn').forEach((e,i)=>e.setAttribute('class','cell dn '+(p>0&&i<n?tint(d):'')))}}
 };
 let style=store.get('style','needle');if(!Object.hasOwn(STYLES,style))style='needle';
 function setStyle(k){
  style=k;const S=STYLES[k];$('arc').innerHTML=S.make();$('note').setAttribute('y',S.note[0]);$('note').style.fontSize=S.note[1]+'px';light();
+}
+/* Needle, bubble and trail drift: they ease towards the pitch and slow down as they get there, and rest in the
+   middle when nothing is played. They cross the in-tune mark only when the decision says so, so every type agrees. */
+let drift=0;
+const apart=(x,k,gap)=>Math.sign(x)*(Math.abs(x)*k+gap*Math.max(0,Math.min(1,(Math.abs(x)-.5)*4)));
+function glide(dt,on){
+ let to=face.m===null?0:face.c||0;if(face.m!==null){const a=Math.abs(to),side=Math.sign(face.want)||Math.sign(to);to=face.want?side*Math.max(4.6,Math.sign(to)===side?a:0):side*Math.min(3.9,a)}
+ to=Math.max(-47,Math.min(47,to));const off=Math.abs(to-drift);
+ drift+=(to-drift)*(1-Math.exp(-dt/(off<2.5?320:off<8?200:130)));
+ const a=Math.abs(drift);STYLES[style].move?.(Math.sign(drift)*(a<4?a/8:.5+(a-4)/2.5),dt,on);
 }
 function light(){if($('arc').firstChild)STYLES[style].paint(face.pos,Math.abs(face.pos),face.m!==null)}
 function good(on){if(face.good===on)return;face.good=on;document.body.classList.toggle('good',on)}
@@ -728,7 +750,7 @@ function advise(){
 }
 let painted=0;
 function paint(now){
- STYLES[style].tick?.(Math.min(100,now-painted));painted=now;
+ {const q=trace[trace.length-1];glide(Math.max(0,Math.min(100,now-painted)),!!q&&now-q.t<250&&face.m!==null)}painted=now;
  if(guide&&!manual&&face.good&&face.goodAt&&now-face.goodAt>1000)return nextString();
  const l=trace[trace.length-1];
  if(l&&!l.gap&&now-l.t<140){
@@ -736,15 +758,15 @@ function paint(now){
   if(l.m!==face.m){
    if(face.nextM!==l.m){face.nextM=l.m;face.nextMT=now}
    if(now-face.nextMT>=(face.m===null?60:150)){
-    Object.assign(face,{m:l.m,i:l.i,pos:0,want:0,nextW:0,nextWT:now,num:null,goodT:0});good(false);show(l.m);light();mark(l.i);say('Listening');$('nums').textContent='';face.stepT=now+90;
+    Object.assign(face,{m:l.m,i:l.i,c:0,pos:0,want:0,nextW:0,nextWT:now,num:null,goodT:0});good(false);show(l.m);light();mark(l.i);say('Listening');$('nums').textContent='';face.stepT=now+90;
    }
   }else face.nextM=null;
   if(l.m===face.m){
    const recent=trace.filter(q=>!q.gap&&q.m===face.m&&now-q.t<280).map(q=>q.c);
-   if(recent.length>3){
-    const c=middle(recent),w=block(c);
+   if(recent.length>(now-snapT<300?1:3)){
+    const c=face.c=middle(recent),w=block(c);
     if(w!==face.want){if(face.nextW!==w){if(face.nextW===face.want||Math.sign(face.nextW-face.want)!==Math.sign(w-face.want))face.nextWT=now;face.nextW=w}
-     if(now-face.nextWT>=140)face.want=w}
+     if(now-face.nextWT>=(now-snapT<300?20:140))face.want=w}
     else face.nextW=w;
     // In tune has to hold for a moment before it is announced.
     if(face.want===0&&face.pos===0&&now>face.stepT){if(!face.goodT)face.goodT=now;
@@ -766,16 +788,18 @@ const hist=new Float32Array(32768);
 /* A hand laid on a ringing string pushes its pitch far off just as it dies, often on the way to the next pluck.
    So when the sound suddenly drops, go back to the reading from before the hand came down and stay there until
    the string is played again, or until what is left has clearly settled. */
-let past2=[],stopped=null;
+let past2=[],stopped=null,strike=-1e9,anew=false,snapT=-1e9;   // strike: the sound really got louder, so the string was played
 function handOn(R,now){
  let e=0;const n=Math.round(R*.04),L=big.length;for(let k=L-n;k<L;k++)e+=big[k]*big[k];e=Math.sqrt(e/n);
  if(past2.length&&now-past2[past2.length-1].t>200){past2=[];stopped=null}
+ const dip=past2.reduce((m,q)=>now-q.t<=100?Math.min(m,q.e):m,1);
+ if(e>dip*1.6&&e>Math.max(.004,room*3)&&dip<1){if(now-strike>HUSH){raw=[];anew=true;strike=now}}
  const top=past2.reduce((m,q)=>now-q.t<=100?Math.max(m,q.e):m,0),falling=e<top*.5;
  if(stopped){
   stopped.low=Math.min(stopped.low,e);if(falling)stopped.t=now;
-  const again=lastPluck>stopped.from&&e>stopped.low*1.6,quiet=now-stopped.t;
+  const again=strike>stopped.from,quiet=now-stopped.t;
   if(again||(quiet>120&&e>stopped.top*.3)||quiet>500){stopped=null;past2=[]}
- }else if(falling&&live&&needle!==null&&now-lastPluck>HUSH){
+ }else if(falling&&live&&needle!==null&&now-strike>HUSH){
   const b=past2.findLast(q=>now-q.t>=110&&q.needle!==null);
   if(b){cur=b.cur;needle=b.needle;easy=b.easy;raw=[];pend=null;trace=trace.filter(q=>q.t<=b.t);stopped={from:now,t:now,top,low:e}}
  }
@@ -987,7 +1011,7 @@ function setTheme(k){
  const mini={gauge:'<path d="M12 40A30 30 0 0 1 68 40" fill="none" stroke="var(--line)" stroke-width="9" stroke-dasharray="8 3"/><path d="M36 12h8v12h-8z" fill="var(--ok)"/>',
   needle:'<path d="M12 36A32 32 0 0 1 68 36" fill="none" stroke="var(--line)" stroke-width="3"/><path d="M40 42L52 12" stroke="var(--near)" stroke-width="4" stroke-linecap="round"/><circle cx="40" cy="42" r="4" fill="var(--near)"/>',
   level:'<rect x="6" y="14" width="68" height="20" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><path d="M30 14v20M50 14v20" stroke="var(--ok)" stroke-width="2"/><circle cx="58" cy="24" r="8" fill="var(--near)"/>',
-  strobe:'<rect x="6" y="12" width="68" height="24" rx="5" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><path d="M14 14v20M28 14v20M42 14v20M56 14v20" stroke="var(--off)" stroke-width="7"/>',
+  trail:'<path d="M33 4v36M47 4v36" stroke="var(--ok)" stroke-width="2"/><path d="M52 6C56 14 42 18 44 26S40 32 40 38" fill="none" stroke="var(--near)" stroke-width="4" stroke-linecap="round"/><circle cx="40" cy="40" r="5" fill="var(--near)"/>',
   simple:'<path d="M26 20L40 8L54 20M26 34L40 22L54 34" fill="none" stroke="var(--off)" stroke-width="6"/>'};
  const mark=()=>{for(const [id,v] of [['styles',style],['modes',guide?'guide':'auto'],['themes',document.documentElement.dataset.theme],['darks',document.documentElement.dataset.theme]])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===v)};
  const add=(id,k,html,go)=>{const b=document.createElement('button');b.dataset.k=k;b.innerHTML=html;b.onclick=()=>{go(k);mark()};$(id).append(b)};
