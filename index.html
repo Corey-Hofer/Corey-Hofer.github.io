@@ -128,7 +128,7 @@ nav button:focus-visible{outline-offset:-4px}
  <div id="chord" aria-live="polite">
   <h1 id="cname"></h1>
   <div id="cinfo"></div>
-  <svg id="dia" viewBox="0 0 240 262" role="img"></svg>
+  <svg id="dia" viewBox="-18 0 276 262" role="img"></svg>
  </div>
  <div class="row"><button id="prev" aria-label="Previous shape">‹</button><button id="strum"></button><button id="next" aria-label="Next shape">›</button></div>
  <div id="roots" class="six" role="group" aria-label="Root note"></div>
@@ -148,7 +148,7 @@ nav button:focus-visible{outline-offset:-4px}
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='10';   // shown at the bottom of the tuner; change it with each update
+const VERSION='11';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -785,8 +785,9 @@ function drawShape(){
  let h='';
  for(let i=0;i<S;i++)h+=`<line x1="${X(i)}" x2="${X(i)}" y1="${y0}" y2="${y0+rows*fh}" stroke="var(--muted)" stroke-width="${(2.6-1.6*i/(S-1)).toFixed(1)}"/>`;
  for(let f=0;f<=rows;f++)h+=`<line x1="${X(0)}" x2="${X(S-1)}" y1="${y0+f*fh}" y2="${y0+f*fh}" stroke="${f||first>1?'var(--line)':'var(--text)'}" stroke-width="${f||first>1?2:6}"/>`;
- if(first>1)h+=`<text x="${X(0)-24}" y="${Y(first)+5}" style="font-size:14px">fr ${first}</text>`;
  const R=Math.min(14,w*.46);
+ // Fret numbers down the side; the frets being pressed stand out.
+ for(let f=first;f<first+rows;f++){const on=v.fr.includes(f);h+=`<text x="${X(0)-R-14}" y="${Y(f)+5}" style="font-size:15px;${on?'font-weight:700':'fill:var(--muted)'}">${f}</text>`}
  if(v.barre)h+=`<rect x="${X(v.barre[0])-R}" y="${Y(v.barre[2])-R}" width="${(v.barre[1]-v.barre[0])*w+2*R}" height="${2*R}" rx="${R}" fill="var(--text)"/>`;
  v.fr.forEach((f,i)=>{
   const pc=(m[i]+f)%12,rt=f>=0&&pc===croot;
