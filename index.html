@@ -191,7 +191,7 @@ dialog h2{font-size:15px;font-weight:600;color:var(--muted);margin:14px 0 8px}di
 <nav role="tablist"><button id="tabT" role="tab" aria-controls="tuner">Tuner</button><button id="tabC" role="tab" aria-controls="chords">Chords</button><button id="tabK" role="tab" aria-controls="capo">Capo</button></nav>
 <script>
 'use strict';
-const VERSION='17';   // shown at the bottom of the tuner; change it with each update
+const VERSION='18';   // shown at the bottom of the tuner; change it with each update
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 /* Instruments. Numbers are MIDI notes (A4 = 69, one per half step), in the order the
@@ -708,8 +708,10 @@ const STYLES={
  trail:{name:'Trail',note:[250,68],make(){this.pts=[];this.at=0;let g='';for(let k=-2;k<=2;k++)if(k)g+=`<path class="tick fine" d="M${180+k*72} 24V150"/>`;
    return'<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="120"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="soft" maskUnits="userSpaceOnUse" x="0" y="0" width="360" height="200"><rect width="360" height="200" fill="url(#fade)"/></mask></defs><g mask="url(#soft)">'+g+'<path class="tick mid" d="M166 8V172M194 8V172" style="stroke-width:2.5"/><g id="line"></g></g><circle class="mid slide" id="dot" cx="180" cy="172" r="10"/>'+ends(196,26)},
   paint(p,d,heard){$('dot').setAttribute('class',(heard?d?tint(d):'mid':'rest')+' slide')},
-  move(x,dt,on){const X=180+apart(x,7.4,6);$('dot').setAttribute('cx',X.toFixed(1));if(!on)return;
-   this.at+=dt;const a=this.pts,c=face.pos?tint(Math.abs(face.pos)):'ok',z=a[a.length-1];if(!z||this.at-z.t>=40)a.push({t:this.at,x:X,c});while(this.at-a[0].t>4800)a.shift();
+  move(x,dt,on){const X=180+apart(x,7.4,6);$('dot').setAttribute('cx',X.toFixed(1));const a=this.pts,z=a[a.length-1];
+   if(face.m===null||face.arriving){if(z){a.length=0;$('line').innerHTML=''}return}
+   if(!on&&!(z&&Math.abs(X-z.x)>.5))return;
+   this.at+=dt;const c=face.pos?tint(Math.abs(face.pos)):'ok';if(!z||this.at-z.t>=40)a.push({t:this.at,x:X,c});while(this.at-a[0].t>4800)a.shift();
    const xy=q=>q.x.toFixed(1)+' '+(172-(this.at-q.t)*.035).toFixed(1);let h='',d='',was=null;
    a.forEach((q,i)=>{if(q.c!==was){if(was)h+=`<path class="tr ${was}" d="${d}"/>`;d='M'+xy(a[Math.max(0,i-1)]);was=q.c}d+='L'+xy(q)});
    $('line').innerHTML=h+`<path class="tr ${was}" d="${d}L${X.toFixed(1)} 172"/>`}},
@@ -728,6 +730,7 @@ function glide(dt,on){
  let to=face.m===null?0:face.c||0;if(face.m!==null){const a=Math.abs(to),side=Math.sign(face.want)||Math.sign(to);to=face.want?side*Math.max(4.6,Math.sign(to)===side?a:0):side*Math.min(3.9,a)}
  to=Math.max(-47,Math.min(47,to));const off=Math.abs(to-drift);
  drift+=(to-drift)*(1-Math.exp(-dt/(off<2.5?320:off<8?200:130)));
+ if(face.arriving&&face.want===face.nextW&&face.pos===face.want&&(face.want||face.goodT)&&Math.abs(to-drift)<3)face.arriving=false;
  const a=Math.abs(drift);STYLES[style].move?.(Math.sign(drift)*(a<4?a/8:.5+(a-4)/2.5),dt,on);
 }
 function light(){if($('arc').firstChild)STYLES[style].paint(face.pos,Math.abs(face.pos),face.m!==null)}
@@ -748,6 +751,8 @@ function advise(){
  if(!d)return say('Almost there, hold it');
  say((p<0?'▲ Tighten':'▼ Loosen')+(d<=4?' a little':d>13?' a lot':''));
 }
+// How long a pitch that fits no string must last to be believed. Longest where it lines up with a lower string's overtone.
+const patience=x=>strings?.some(q=>[12,19,24].some(k=>Math.abs(x-q.m-k)<.4))?1000:600;
 let painted=0;
 function paint(now){
  {const q=trace[trace.length-1];glide(Math.max(0,Math.min(100,now-painted)),!!q&&now-q.t<250&&face.m!==null)}painted=now;
@@ -756,16 +761,21 @@ function paint(now){
  if(l&&!l.gap&&now-l.t<140){
   // Which string: believe a change once it has lasted a moment.
   if(l.m!==face.m){
+   const far=Math.abs(l.c)>150;if(face.nextFar!==far){face.nextFar=far;face.nextM=null}
    if(face.nextM!==l.m){face.nextM=l.m;face.nextMT=now}
-   if(now-face.nextMT>=(face.m===null?60:150)){
-    Object.assign(face,{m:l.m,i:l.i,c:0,pos:0,want:0,nextW:0,nextWT:now,num:null,goodT:0});good(false);show(l.m);light();mark(l.i);say('Listening');$('nums').textContent='';face.stepT=now+90;
+   if(now-face.nextMT>=(far?patience(l.m+l.c/100):face.m===null?60:150)){
+    Object.assign(face,{m:l.m,i:l.i,c:0,arriving:true,farT:far?1:0,pos:0,want:0,nextW:0,nextWT:now,num:null,goodT:0});good(false);show(l.m);light();mark(l.i);say('Listening');$('nums').textContent='';face.stepT=now+90;
    }
   }else face.nextM=null;
   if(l.m===face.m){
    const recent=trace.filter(q=>!q.gap&&q.m===face.m&&now-q.t<280).map(q=>q.c);
    if(recent.length>(now-snapT<300?1:3)){
-    const c=face.c=middle(recent),w=block(c);
-    if(w!==face.want){if(face.nextW!==w){if(face.nextW===face.want||Math.sign(face.nextW-face.want)!==Math.sign(w-face.want))face.nextWT=now;face.nextW=w}
+    const c=middle(recent),w=block(c);
+     // Pegs turn; they don't leap. A sudden reading far off is not shown until it has lasted.
+     if(Math.abs(c)<=100)face.farT=0;else if(!face.farT)face.farT=now;
+     if(face.farT>1&&Math.abs(w-face.want)>8&&now-face.farT<patience(face.m+c/100)-150)return walk(now);
+     face.c=c;
+     if(w!==face.want){if(face.nextW!==w){if(face.nextW===face.want||Math.sign(face.nextW-face.want)!==Math.sign(w-face.want))face.nextWT=now;face.nextW=w}
      if(now-face.nextWT>=(now-snapT<300?20:140))face.want=w}
     else face.nextW=w;
     // In tune has to hold for a moment before it is announced.
@@ -777,7 +787,10 @@ function paint(now){
      $('nums').textContent=n<1?'Exactly on '+name(face.m)+oct(face.m):n>150?'More than '+(Math.floor(n/100)*1)+' half step'+(n>=200?'s':'')+(c<0?' low':' high'):n+' cent'+(n===1?'':'s')+(c<0?' low':' high')}
    }
   }
- }else{face.nextW=face.want;face.nextM=null}
+ }else{face.nextW=face.want;face.nextM=null;if(face.farT>1)face.farT=0}
+ walk(now);
+}
+function walk(now){
  if(face.pos!==face.want&&now>=face.stepT){const gap=face.want-face.pos;face.pos+=Math.sign(gap)*Math.ceil(Math.abs(gap)/7);face.stepT=now+STEP;light();if(face.pos===face.want||Math.abs(face.pos)>0)advise()}
 }
 
